@@ -29,7 +29,7 @@ def plot_feature_usage_over_time(
 
 
 def plot_feature_stats(
-    stats: Dict[int, Dict], feature_names: Optional[List[str]] = None
+    stats: Any, feature_names: Optional[List[str]] = None
 ) -> None:
     _charts.plot_feature_stats(stats, feature_names)
 

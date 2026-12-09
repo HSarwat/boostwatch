@@ -1,0 +1,80 @@
+"""Every public chart and data-export function must run on real logs."""
+
+import warnings
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pytest
+from sklearn.ensemble import GradientBoostingClassifier
+
+import boostwatch
+from boostwatch import watch
+from boostwatch.viz import charts
+
+
+@pytest.fixture(scope="module")
+def observer():
+    from sklearn.datasets import load_breast_cancer
+    import pandas as pd
+
+    d = load_breast_cancer()
+    X = pd.DataFrame(d.data, columns=d.feature_names)
+    obs = watch(GradientBoostingClassifier(n_estimators=10), feature_names=list(X.columns))
+    obs.fit(X, d.target)
+    return obs
+
+
+LOG_CHARTS = [
+    "plot_splits_per_iteration",
+    "plot_feature_usage_over_time",
+    "plot_tree_complexity",
+    "plot_summary",
+    "plot_feature_heatmap",
+    "plot_learning_curve",
+    "plot_leaf_distribution",
+    "plot_split_depth_dist",
+]
+
+
+@pytest.mark.parametrize("name", LOG_CHARTS)
+def test_chart_returns_figure(name, observer):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        fig = getattr(charts, name)(observer.get_logs())
+    assert isinstance(fig, plt.Figure)
+
+
+@pytest.mark.parametrize("name", LOG_CHARTS)
+def test_chart_handles_empty_logs(name):
+    assert isinstance(getattr(charts, name)([]), plt.Figure)
+
+
+def test_plot_feature_stats_accepts_stats_or_logs(observer):
+    logs = observer.get_logs()
+    names = observer.feature_names
+    from_stats = charts.plot_feature_stats(boostwatch.compute_feature_stats(logs, names), names)
+    from_logs = charts.plot_feature_stats(logs, names)
+    labels = lambda fig: [t.get_text() for t in fig.axes[0].get_yticklabels()]
+    assert labels(from_logs) == labels(from_stats)
+    assert set(labels(from_logs)) <= set(names)
+
+
+def test_confidence_charts():
+    conf = np.random.RandomState(0).rand(50)
+    errors = conf < 0.3
+    assert isinstance(charts.plot_confidence_distribution(conf), plt.Figure)
+    assert isinstance(charts.plot_confidence_vs_errors(conf, errors), plt.Figure)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "get_feature_stats",
+        "get_iteration_metrics",
+        "get_tree_stats",
+        "get_split_depth_distribution",
+        "get_leaf_distribution",
+    ],
+)
+def test_data_export(name, observer):
+    assert getattr(boostwatch, name)(observer.get_logs()) is not None

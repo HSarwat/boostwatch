@@ -57,6 +57,11 @@ def plot_feature_usage_over_time(
     logs: List[Any], feature_names: Optional[List[str]] = None
 ) -> plt.Figure:
     """Return a Figure showing split count per feature across iterations."""
+    if not logs:
+        fig, ax = plt.subplots(figsize=(8, 3))
+        _note_axis(ax, "Feature Usage Over Time", "No logs to plot.")
+        fig.tight_layout()
+        return fig
     names = _resolve_feature_names(logs, feature_names)
     if not names:
         raise ValueError("feature_names must be provided when logs do not contain feature names.")
@@ -86,12 +91,21 @@ def plot_feature_usage_over_time(
 
 
 def plot_feature_stats(
-    stats: Dict[int, Dict], feature_names: Optional[List[str]] = None
+    stats: Any, feature_names: Optional[List[str]] = None
 ) -> plt.Figure:
     """Return a Figure with split frequency, total gain, and avg gain per feature.
 
-    Note: takes a pre-computed stats dict from compute_feature_stats(), not raw logs.
+    Args:
+        stats: Either a stats dict from :func:`compute_feature_stats`, or the
+            raw logs (``observer.get_logs()``), in which case the stats are
+            computed here.
+        feature_names: Optional feature names indexed by feature index.
     """
+    if not isinstance(stats, dict):
+        from ..analysis.feature_stats import compute_feature_stats
+
+        stats = compute_feature_stats(stats, feature_names)
+
     sorted_keys = sorted(stats.keys())
     names_list = []
     counts = []
