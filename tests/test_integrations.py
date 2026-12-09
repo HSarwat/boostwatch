@@ -153,32 +153,6 @@ def test_refit_replaces_logs(make, binary_data):
     assert all(len(t.splits) > 0 for log in logs for t in log.trees)
 
 
-
-@pytest.mark.parametrize("reuse_observer", [False, True], ids=["new-observer", "same-observer"])
-def test_catboost_init_model_continuation(reuse_observer):
-    cb = pytest.importorskip("catboost")
-    from sklearn.datasets import load_breast_cancer
-
-    X, y = load_breast_cancer(return_X_y=True)
-    kwargs = dict(verbose=0, allow_writing_files=False, depth=3, random_seed=0)
-
-    first_model = cb.CatBoostClassifier(iterations=6, **kwargs)
-    first = watch(first_model)
-    first_model.fit(X, y, callbacks=first.callbacks())
-    first.finalize(first_model)
-
-    model = cb.CatBoostClassifier(iterations=4, **kwargs)
-    obs = first if reuse_observer else watch(model)
-    model.fit(X, y, init_model=first_model, callbacks=obs.callbacks())
-    obs.finalize(model)
-
-    logs = obs.get_logs()
-    n_trees = model.tree_count_
-    assert n_trees == 10 and len(logs) == 4
-    for i, log in enumerate(logs):
-        expected = [int(e.split(",")[0]) for e in model._object._get_tree_splits(n_trees - 4 + i, None)]
-        assert [s.feature_index for s in log.trees[0].splits] == expected
-
 @pytest.mark.parametrize("reuse_observer", [False, True], ids=["new-observer", "same-observer"])
 def test_xgboost_continued_training(reuse_observer):
     xgb = pytest.importorskip("xgboost")
@@ -209,3 +183,49 @@ def test_xgboost_continued_training(reuse_observer):
     expected_leaves = [sorted(leaf_values(json.loads(t))) for t in last_trees]
     logged_leaves = [sorted(round(l.leaf_value, 6) for l in t.leaves) for t in logs[-1].trees]
     assert logged_leaves == expected_leaves
+
+
+@pytest.mark.parametrize("reuse_observer", [False, True], ids=["new-observer", "same-observer"])
+def test_catboost_init_model_continuation(reuse_observer):
+    cb = pytest.importorskip("catboost")
+    from sklearn.datasets import load_breast_cancer
+
+    X, y = load_breast_cancer(return_X_y=True)
+    kwargs = dict(verbose=0, allow_writing_files=False, depth=3, random_seed=0)
+
+    first_model = cb.CatBoostClassifier(iterations=6, **kwargs)
+    first = watch(first_model)
+    first_model.fit(X, y, callbacks=first.callbacks())
+    first.finalize(first_model)
+
+    model = cb.CatBoostClassifier(iterations=4, **kwargs)
+    obs = first if reuse_observer else watch(model)
+    model.fit(X, y, init_model=first_model, callbacks=obs.callbacks())
+    obs.finalize(model)
+
+    logs = obs.get_logs()
+    n_trees = model.tree_count_
+    assert n_trees == 10 and len(logs) == 4
+    for i, log in enumerate(logs):
+        expected = [int(e.split(",")[0]) for e in model._object._get_tree_splits(n_trees - 4 + i, None)]
+        assert [s.feature_index for s in log.trees[0].splits] == expected
+
+
+def test_lightgbm_cv():
+    lgb = pytest.importorskip("lightgbm")
+    from sklearn.datasets import load_iris
+
+    X, y = load_iris(return_X_y=True)
+    obs = watch(lgb.LGBMClassifier())
+    lgb.cv(
+        {"objective": "multiclass", "num_class": 3, "verbose": -1},
+        lgb.Dataset(X, y),
+        num_boost_round=5,
+        nfold=3,
+        callbacks=obs.callbacks(),
+    )
+    logs = obs.get_logs()
+    assert [log.iteration for log in logs] == [0, 1, 2, 3, 4]
+    assert all(log.num_trees == 3 * 3 for log in logs), "3 folds x 3 classes"
+    assert all(len(t.splits) > 0 for log in logs for t in log.trees)
+    assert "valid-multi_logloss" in logs[0].metrics
