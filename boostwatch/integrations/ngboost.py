@@ -2,11 +2,12 @@
 
 NGBoost does not have a native callback mechanism.  Instead, use
 ``observer.fit(model, X, y)`` which calls ``model.fit()`` internally and
-then inspects ``model.learners`` to build per-iteration logs.
+then inspects ``model.base_models`` to build per-iteration logs.
 """
 
 from __future__ import annotations
 
+import warnings
 from typing import Any, List, Optional
 
 from ..core.base import BaseObserver
@@ -52,27 +53,57 @@ class NGBoostObserver(BaseObserver):
     def _extract_logs(self, model: Any) -> None:
         """Extract per-iteration tree structure from a fitted NGBoost model.
 
-        NGBoost stores base learners in ``model.learners``.  Each element of
-        ``model.learners`` corresponds to one boosting iteration and is a list
-        of base estimators (one per distribution parameter).
+        NGBoost stores base learners in ``model.base_models`` (``model.learners``
+        in older versions).  Each element corresponds to one boosting iteration
+        and is a list of base estimators (one per distribution parameter).
+
+        When column subsampling is used (``col_sample < 1``), the estimators of
+        iteration ``i`` were fit on ``X[:, model.col_idxs[i]]``, so their feature
+        indices are mapped back to the original columns.
         """
-        learners = getattr(model, "learners", None)
+        learners = getattr(model, "base_models", None)
         if learners is None:
+            learners = getattr(model, "learners", None)
+        if learners is None:
+            warnings.warn(
+                "NGBoostObserver: fitted model has neither 'base_models' nor "
+                "'learners'; no iterations were captured.",
+                RuntimeWarning,
+                stacklevel=3,
+            )
             return
 
         feature_names = self.feature_names
+        col_idxs = getattr(model, "col_idxs", None) or []
 
         for iteration, learner_group in enumerate(learners):
             # learner_group is a list — one base estimator per distribution parameter
             if not isinstance(learner_group, (list, tuple)):
                 learner_group = [learner_group]
 
+            col_idx = (
+                [int(c) for c in col_idxs[iteration]]
+                if iteration < len(col_idxs)
+                else None
+            )
+            if col_idx is not None and feature_names:
+                tree_feature_names = [
+                    feature_names[c] if c < len(feature_names) else None
+                    for c in col_idx
+                ]
+            else:
+                tree_feature_names = feature_names
+
             trees: List[TreeLog] = []
             for idx, base_estimator in enumerate(learner_group):
                 tree_ = getattr(base_estimator, "tree_", None)
                 if tree_ is None:
                     continue
-                splits, leaves = parse_sklearn_tree(tree_, feature_names)
+                splits, leaves = parse_sklearn_tree(tree_, tree_feature_names)
+                if col_idx is not None:
+                    for split in splits:
+                        if split.feature_index < len(col_idx):
+                            split.feature_index = col_idx[split.feature_index]
                 trees.append(TreeLog(
                     tree_index=idx,
                     num_leaves=len(leaves),
