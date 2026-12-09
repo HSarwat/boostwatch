@@ -70,9 +70,13 @@ class _XGBoostCallback:
         # which no longer includes them by default).
         dump = model.get_dump(dump_format="json", with_stats=True)
         total = len(dump)
-        rounds_done = epoch + 1          # epoch is 0-indexed
-        trees_per_round = total // rounds_done
-        round_dump = dump[epoch * trees_per_round : (epoch + 1) * trees_per_round]
+        # ``epoch`` counts rounds of *this* training call and restarts at 0
+        # when training continues an existing model (``xgb_model=``), so use
+        # the booster's own round count to find the current round's trees.
+        rounds_done = model.num_boosted_rounds()
+        trees_per_round = total // rounds_done if rounds_done else 0
+        round_index = rounds_done - 1
+        round_dump = dump[total - trees_per_round:] if trees_per_round else []
 
         feature_names = self._observer.feature_names
 
@@ -94,7 +98,7 @@ class _XGBoostCallback:
                 metrics["{}-{}".format(dataset, metric)] = float(values[-1])
 
         self._observer._log_iteration(IterationLog(
-            iteration=epoch,
+            iteration=round_index,
             framework="xgboost",
             num_trees=len(trees),
             trees=trees,

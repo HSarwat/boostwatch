@@ -178,3 +178,34 @@ def test_catboost_init_model_continuation(reuse_observer):
     for i, log in enumerate(logs):
         expected = [int(e.split(",")[0]) for e in model._object._get_tree_splits(n_trees - 4 + i, None)]
         assert [s.feature_index for s in log.trees[0].splits] == expected
+
+@pytest.mark.parametrize("reuse_observer", [False, True], ids=["new-observer", "same-observer"])
+def test_xgboost_continued_training(reuse_observer):
+    xgb = pytest.importorskip("xgboost")
+    from sklearn.datasets import load_iris
+
+    X, y = load_iris(return_X_y=True)
+    dtrain = xgb.DMatrix(X, label=y)
+    params = {"objective": "multi:softprob", "num_class": 3, "max_depth": 2}
+
+    first = watch(xgb.XGBClassifier())
+    booster = xgb.train(params, dtrain, 3, callbacks=first.callbacks())
+    obs = first if reuse_observer else watch(xgb.XGBClassifier())
+    booster = xgb.train(params, dtrain, 2, xgb_model=booster, callbacks=obs.callbacks())
+
+    logs = obs.get_logs()
+    expected = [0, 1, 2, 3, 4] if reuse_observer else [3, 4]
+    assert [log.iteration for log in logs] == expected
+    assert all(log.num_trees == 3 for log in logs)
+    # The last logged round must hold the model's last 3 trees.
+    import json
+
+    def leaf_values(node):
+        if "leaf" in node:
+            return [round(node["leaf"], 6)]
+        return [v for child in node["children"] for v in leaf_values(child)]
+
+    last_trees = booster.get_dump(dump_format="json")[-3:]
+    expected_leaves = [sorted(leaf_values(json.loads(t))) for t in last_trees]
+    logged_leaves = [sorted(round(l.leaf_value, 6) for l in t.leaves) for t in logs[-1].trees]
+    assert logged_leaves == expected_leaves
