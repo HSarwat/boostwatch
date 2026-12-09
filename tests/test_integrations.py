@@ -151,3 +151,30 @@ def test_refit_replaces_logs(make, binary_data):
     assert len(logs) == N_ESTIMATORS, "a second fit must replace, not append to, the logs"
     assert [log.iteration for log in logs] == sorted(log.iteration for log in logs)
     assert all(len(t.splits) > 0 for log in logs for t in log.trees)
+
+
+
+@pytest.mark.parametrize("reuse_observer", [False, True], ids=["new-observer", "same-observer"])
+def test_catboost_init_model_continuation(reuse_observer):
+    cb = pytest.importorskip("catboost")
+    from sklearn.datasets import load_breast_cancer
+
+    X, y = load_breast_cancer(return_X_y=True)
+    kwargs = dict(verbose=0, allow_writing_files=False, depth=3, random_seed=0)
+
+    first_model = cb.CatBoostClassifier(iterations=6, **kwargs)
+    first = watch(first_model)
+    first_model.fit(X, y, callbacks=first.callbacks())
+    first.finalize(first_model)
+
+    model = cb.CatBoostClassifier(iterations=4, **kwargs)
+    obs = first if reuse_observer else watch(model)
+    model.fit(X, y, init_model=first_model, callbacks=obs.callbacks())
+    obs.finalize(model)
+
+    logs = obs.get_logs()
+    n_trees = model.tree_count_
+    assert n_trees == 10 and len(logs) == 4
+    for i, log in enumerate(logs):
+        expected = [int(e.split(",")[0]) for e in model._object._get_tree_splits(n_trees - 4 + i, None)]
+        assert [s.feature_index for s in log.trees[0].splits] == expected

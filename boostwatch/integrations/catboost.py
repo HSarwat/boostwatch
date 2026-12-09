@@ -83,6 +83,14 @@ class CatBoostObserver(BaseObserver):
             return
         total_leaves = sum(int(c) for c in leaf_counts)
 
+        # The logs describe the most recent fit. When that fit continued an
+        # existing model (``init_model``), the model holds more trees than
+        # there are logs and the logged iterations are the *last* trees, so
+        # align logs to the end of the tree list. (With ``use_best_model`` the
+        # model can hold fewer trees than logs; later logs then get no trees.)
+        tree_offset = max(0, n_trees - len(self.logs))
+        n_logged_trees = min(n_trees - tree_offset, len(self.logs))
+
         # Leaf values and weights are optional: splits are captured without them.
         #
         # Layout of _get_leaf_values(): trees in order; within a tree, leaf-major
@@ -131,9 +139,9 @@ class CatBoostObserver(BaseObserver):
         # Used to compute the per-split gain proxy.
         split_counts: Dict[int, int] = {}
         failed_trees = 0
-        for i in range(min(n_trees, len(self.logs))):
+        for t in range(tree_offset, tree_offset + n_logged_trees):
             try:
-                raw = obj._get_tree_splits(i, None)
+                raw = obj._get_tree_splits(t, None)
             except Exception:
                 failed_trees += 1
                 continue
@@ -145,7 +153,7 @@ class CatBoostObserver(BaseObserver):
             warnings.warn(
                 "boostwatch: could not read CatBoost splits for {} of {} trees; "
                 "those iterations have no split information.".format(
-                    failed_trees, min(n_trees, len(self.logs))),
+                    failed_trees, n_logged_trees),
                 RuntimeWarning,
                 stacklevel=2,
             )
@@ -177,15 +185,16 @@ class CatBoostObserver(BaseObserver):
                 pass
 
         # --- Second pass: build TreeLog for each iteration -------------------
-        leaf_offset = 0
-        value_offset = 0
+        leaf_offset = sum(int(c) for c in leaf_counts[:tree_offset])
+        value_offset = leaf_offset * n_dims
         for i, log in enumerate(self.logs):
-            if i >= n_trees:
+            if i >= n_logged_trees:
                 break
+            t = tree_offset + i
 
-            n_leaves = int(leaf_counts[i])
+            n_leaves = int(leaf_counts[t])
             try:
-                raw_splits = obj._get_tree_splits(i, None)
+                raw_splits = obj._get_tree_splits(t, None)
             except Exception:
                 raw_splits = []
 
