@@ -9,7 +9,7 @@ Training-time observability for gradient boosting models.
 | Framework | Integration style |
 |---|---|
 | LightGBM | `model.fit(..., callbacks=observer.callbacks())` |
-| XGBoost | `xgb.train(..., callbacks=observer.callbacks())` |
+| XGBoost | `model.set_params(callbacks=observer.callbacks())` before `model.fit(...)`, or `xgb.train(..., callbacks=observer.callbacks())` |
 | CatBoost | `model.fit(..., callbacks=observer.callbacks())` |
 | NGBoost | `observer.fit(model, X, y)` |
 | sklearn GradientBoosting | `observer.fit(X, y)` |
@@ -58,11 +58,14 @@ from boostwatch import watch
 model = xgb.XGBClassifier(n_estimators=100)
 observer = watch(model, feature_names=list(X.columns))
 
-model.fit(X_train, y_train, eval_set=[(X_test, y_test)],
-          callbacks=observer.callbacks())
+# XGBoost >= 2.0 no longer accepts `callbacks` in sklearn-API fit(); set them on the estimator
+model.set_params(callbacks=observer.callbacks())
+model.fit(X_train, y_train, eval_set=[(X_test, y_test)])
 
 observer.plot_summary()
 ```
+
+With the native API, pass the callbacks directly: `xgb.train(params, dtrain, callbacks=observer.callbacks())`.
 
 ### CatBoost
 
@@ -117,7 +120,7 @@ Auto-detects the framework and returns an observer.
 
 | Method | Description |
 |---|---|
-| `callbacks()` | Returns framework-specific callbacks to pass to `model.fit()` |
+| `callbacks()` | Returns framework-specific callbacks to pass to `model.fit()` (XGBoost sklearn API: `model.set_params(callbacks=...)`) |
 | `fit(X, y)` or `fit(model, X, y)` | For sklearn GBT / NGBoost (no native callbacks) |
 | `get_logs()` | Returns list of `IterationLog` objects |
 | `feature_stats()` | Per-feature split count, total gain, average gain |

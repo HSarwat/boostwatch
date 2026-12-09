@@ -41,12 +41,19 @@ def watch(model, feature_names: Optional[List[str]] = None) -> BaseObserver:
     Supported frameworks: LightGBM, XGBoost, CatBoost, NGBoost, and sklearn
     GradientBoostingClassifier / GradientBoostingRegressor.
 
-    For LightGBM, XGBoost, and CatBoost, pass the returned observer's
-    callbacks to ``model.fit()``::
+    For LightGBM and CatBoost, pass the returned observer's callbacks to
+    ``model.fit()``::
 
         observer = watch(model, feature_names=list(X.columns))
         model.fit(X, y, callbacks=observer.callbacks())
         observer.plot_summary()
+
+    For the XGBoost sklearn API (xgboost >= 2.0), set the callbacks on the
+    estimator before fitting, or pass them to ``xgb.train(...)``::
+
+        observer = watch(model, feature_names=list(X.columns))
+        model.set_params(callbacks=observer.callbacks())
+        model.fit(X, y)
 
     For sklearn GBT and NGBoost, call ``observer.fit()`` instead::
 

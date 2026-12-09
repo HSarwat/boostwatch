@@ -16,10 +16,17 @@ class BaseObserver(ABC):
     (:class:`~boostwatch.core.log_schema.IterationLog`) so that analysis and
     visualization functions work identically regardless of the framework.
 
-    Usage (LightGBM / XGBoost / CatBoost)::
+    Usage (LightGBM / CatBoost)::
 
         observer = watch(model, feature_names=list(X.columns))
         model.fit(X, y, callbacks=observer.callbacks())
+        observer.plot_summary()
+
+    Usage (XGBoost sklearn API, xgboost >= 2.0)::
+
+        observer = watch(model, feature_names=list(X.columns))
+        model.set_params(callbacks=observer.callbacks())
+        model.fit(X, y)
         observer.plot_summary()
 
     Usage (sklearn GBT / NGBoost)::

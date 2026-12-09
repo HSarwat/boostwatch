@@ -21,8 +21,10 @@ class XGBoostObserver(BaseObserver):
         # With xgb.train():
         bst = xgb.train(params, dtrain, callbacks=observer.callbacks())
 
-        # With the sklearn API:
-        model.fit(X, y, callbacks=observer.callbacks())
+        # With the sklearn API (xgboost >= 2.0 removed ``callbacks`` from
+        # ``fit()``; set it on the estimator instead):
+        model.set_params(callbacks=observer.callbacks())
+        model.fit(X, y)
 
     Or use the :func:`~boostwatch.watch` factory.
     """
