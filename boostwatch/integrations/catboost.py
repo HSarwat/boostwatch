@@ -17,6 +17,7 @@ giving accurate per-tree feature usage without requiring file I/O or a Pool.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any, Dict, List, Optional
 
 from ..core.base import BaseObserver
@@ -48,6 +49,15 @@ class CatBoostObserver(BaseObserver):
         oblivious tree, and ``model._object._get_leaf_weights()`` for actual
         sample counts at each leaf.
 
+        Multi-dimensional models (e.g. multiclass with K classes) have K
+        values per leaf; ``LeafInfo.leaf_value`` then holds the mean absolute
+        value across the K dimensions, which is non-negative and not
+        comparable with the signed leaf values of single-output models.
+        CatBoost cannot report per-leaf sample counts for such models, so
+        ``LeafInfo.leaf_count`` is 0. If leaf values cannot be read at all,
+        ``leaf_value`` is 0.0. In these cases one ``UserWarning`` is emitted
+        per call; binary and regression models are unaffected.
+
         Feature split count (across all trees) is the primary importance proxy.
         Per-split gain is set to ``global_importance / split_count`` so that
         ``feature_stats().avg_gain ≈ global_importance`` per feature.
@@ -63,23 +73,82 @@ class CatBoostObserver(BaseObserver):
         try:
             n_trees = int(obj._get_tree_count())
             leaf_counts = obj._get_tree_leaf_counts()   # int array, one per tree
-            leaf_weights_flat = obj._get_leaf_weights() # float array, all leaves
-            leaf_values_flat  = obj._get_leaf_values()  # float array, all leaves
-        except Exception:
+        except Exception as exc:
+            warnings.warn(
+                "boostwatch: could not read CatBoost tree layout ({}: {}); "
+                "tree structure was not captured.".format(type(exc).__name__, exc),
+                RuntimeWarning,
+                stacklevel=2,
+            )
             return
+        total_leaves = sum(int(c) for c in leaf_counts)
+
+        # Leaf values and weights are optional: splits are captured without them.
+        #
+        # Layout of _get_leaf_values(): trees in order; within a tree, leaf-major
+        # with the approx dimension innermost, i.e. for K dimensions
+        #   [leaf0_d0, ..., leaf0_d(K-1), leaf1_d0, ...]
+        # (verified against save_model(format="json")). K == 1 for regression
+        # and binary classification, K == n_classes for multiclass.
+        leaf_values_flat = _optional_array(obj, "_get_leaf_values")
+        n_dims = 1
+        if leaf_values_flat is not None:
+            if total_leaves > 0 and len(leaf_values_flat) % total_leaves == 0:
+                n_dims = max(1, len(leaf_values_flat) // total_leaves)
+            else:
+                leaf_values_flat = None
+
+        # _get_leaf_weights() raises "wrong number of leaf weights" for
+        # multi-dimensional models (it sizes its buffer by the number of leaf
+        # values, not leaves), so counts fall back to 0 in that case.
+        leaf_weights_flat = _optional_array(obj, "_get_leaf_weights")
+        if leaf_weights_flat is not None and len(leaf_weights_flat) != total_leaves:
+            leaf_weights_flat = None
+
+        # Tell the user, once per call, about any leaf data that is degraded.
+        # Never fires for binary/regression models where both reads succeed.
+        if total_leaves > 0:
+            notes: List[str] = []
+            if leaf_values_flat is None:
+                notes.append("leaf values could not be read and are reported as 0.0")
+            elif n_dims > 1:
+                notes.append(
+                    "leaf values are the mean absolute value across the model's "
+                    "{} leaf value dimensions (not signed outputs), so they are "
+                    "not comparable with single-output models".format(n_dims))
+            if leaf_weights_flat is None:
+                notes.append(
+                    "per-leaf sample counts are unavailable and are reported as 0")
+            if notes:
+                warnings.warn(
+                    "boostwatch: CatBoost tree structure captured, but "
+                    + "; ".join(notes) + ".",
+                    UserWarning,
+                    stacklevel=2,
+                )
 
         # --- First pass: count splits per feature across all trees -----------
         # Used to compute the per-split gain proxy.
         split_counts: Dict[int, int] = {}
+        failed_trees = 0
         for i in range(min(n_trees, len(self.logs))):
             try:
                 raw = obj._get_tree_splits(i, None)
             except Exception:
+                failed_trees += 1
                 continue
             for entry in raw:
                 feat_idx = _parse_split_feat(entry)
                 if feat_idx >= 0:
                     split_counts[feat_idx] = split_counts.get(feat_idx, 0) + 1
+        if failed_trees:
+            warnings.warn(
+                "boostwatch: could not read CatBoost splits for {} of {} trees; "
+                "those iterations have no split information.".format(
+                    failed_trees, min(n_trees, len(self.logs))),
+                RuntimeWarning,
+                stacklevel=2,
+            )
 
         # --- Global importance as gain proxy ---------------------------------
         # PredictionValuesChange: different from LGB/XGB gain (loss reduction
@@ -109,6 +178,7 @@ class CatBoostObserver(BaseObserver):
 
         # --- Second pass: build TreeLog for each iteration -------------------
         leaf_offset = 0
+        value_offset = 0
         for i, log in enumerate(self.logs):
             if i >= n_trees:
                 break
@@ -136,18 +206,33 @@ class CatBoostObserver(BaseObserver):
                 ))
 
             # Build LeafInfo with actual sample counts from _get_leaf_weights()
-            tree_weights = leaf_weights_flat[leaf_offset:leaf_offset + n_leaves]
-            tree_values  = leaf_values_flat[leaf_offset:leaf_offset + n_leaves]
+            tree_weights = (leaf_weights_flat[leaf_offset:leaf_offset + n_leaves]
+                            if leaf_weights_flat is not None else [])
+            tree_values = (
+                leaf_values_flat[value_offset:value_offset + n_leaves * n_dims]
+                if leaf_values_flat is not None else [])
             leaves: List[LeafInfo] = []
             for j in range(n_leaves):
+                if n_dims == 1:
+                    leaf_value = (float(tree_values[j])
+                                  if j < len(tree_values) else 0.0)
+                else:
+                    # Multi-dimensional leaf (e.g. multiclass): LeafInfo holds a
+                    # single float, so store the mean absolute value across
+                    # dimensions as the leaf's magnitude. Per-class values sum
+                    # to ~0, so a signed mean would be uninformative.
+                    dims = tree_values[j * n_dims:(j + 1) * n_dims]
+                    leaf_value = (sum(abs(float(v)) for v in dims) / n_dims
+                                  if len(dims) == n_dims else 0.0)
                 leaves.append(LeafInfo(
                     leaf_index=j,
-                    leaf_value=float(tree_values[j]) if j < len(tree_values) else 0.0,
+                    leaf_value=leaf_value,
                     leaf_count=int(round(float(tree_weights[j])))
                     if j < len(tree_weights) else 0,
                 ))
 
             leaf_offset += n_leaves
+            value_offset += n_leaves * n_dims
 
             self.logs[i] = IterationLog(
                 iteration=log.iteration,
@@ -162,6 +247,14 @@ class CatBoostObserver(BaseObserver):
                 )],
                 metrics=log.metrics,
             )
+
+
+def _optional_array(obj: Any, method: str) -> Optional[Any]:
+    """Call an optional CatBoost ``_object`` accessor; return None if it fails."""
+    try:
+        return getattr(obj, method)()
+    except Exception:
+        return None
 
 
 def _parse_split_feat(entry: str) -> int:
