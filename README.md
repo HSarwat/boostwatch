@@ -16,6 +16,8 @@ Training-time observability for gradient boosting models.
 
 ## Installation
 
+Requires Python 3.9 or newer.
+
 Install the core library plus your framework of choice:
 
 ```bash
@@ -109,6 +111,81 @@ observer = watch(model, feature_names=list(X.columns))
 observer.fit(model, X_train, y_train)
 observer.plot_summary()
 ```
+
+## Reports, charts and data
+
+Every observer produces the same log format, so the functions below work the
+same way for every framework. Pass them `observer.get_logs()`.
+
+### Shareable HTML report
+
+```python
+from boostwatch import generate_report
+
+generate_report(
+    observer.get_logs(),
+    feature_names=list(X.columns),
+    title="Churn model, run 12",
+    output_path="report.html",   # optional; the HTML is also returned as a string
+)
+```
+
+The report is a single self-contained file (charts are embedded), with a
+collapsible section per chart. Choose sections with `include=[...]`, using
+any of `"learning_curve"`, `"tree_complexity"`, `"feature_stats"`,
+`"feature_heatmap"`, `"leaf_distribution"`, `"split_depth"`. The
+`"feature_stats"` section needs feature names.
+
+### Individual charts
+
+The chart functions in `boostwatch.viz.charts` each return a matplotlib
+`Figure`, so you can show, save or restyle it:
+
+```python
+from boostwatch.viz.charts import plot_learning_curve, plot_tree_complexity
+
+logs = observer.get_logs()
+plot_learning_curve(logs).savefig("learning_curve.png")
+plot_tree_complexity(logs).savefig("tree_complexity.png")
+```
+
+Some of the same names are also importable from `boostwatch` directly. Those
+versions draw the chart without returning it, which suits notebooks (no
+duplicate output), so use `boostwatch.viz.charts` when you need the `Figure`.
+
+| Function | Shows |
+|---|---|
+| `plot_learning_curve(logs)` | Eval metrics per iteration |
+| `plot_feature_heatmap(logs, top_k=15)` | Which features each iteration splits on, and how much gain they bring |
+| `plot_feature_stats(logs, feature_names)` | Split count, total gain and average gain per feature |
+| `plot_feature_usage_over_time(logs, feature_names)` | Split count per feature across iterations |
+| `plot_tree_complexity(logs)` | Tree depth and leaf count per iteration |
+| `plot_split_depth_dist(logs)` | How many splits happen at each depth |
+| `plot_leaf_distribution(logs)` | Distribution of leaf output values |
+| `plot_splits_per_iteration(logs)` | Number of splits per iteration |
+
+### Raw data
+
+To do your own analysis, get the underlying numbers as DataFrames and dicts:
+
+```python
+from boostwatch import get_feature_stats, get_iteration_metrics
+
+get_feature_stats(logs, feature_names=list(X.columns))  # DataFrame, one row per feature
+get_iteration_metrics(logs)                             # long DataFrame: iteration, metric, value
+```
+
+Also available: `get_tree_stats`, `get_split_depth_distribution` and
+`get_leaf_distribution`.
+
+### Framework notes
+
+- **CatBoost multiclass:** CatBoost can't report per-leaf sample counts for
+  multiclass models, and stores several values per leaf. boostwatch reports
+  the mean absolute leaf value and a count of 0, and warns once per
+  `finalize()` call.
+- **Reusing an observer:** fitting again with the same observer replaces its
+  logs, so they always describe the latest run.
 
 ## API reference
 

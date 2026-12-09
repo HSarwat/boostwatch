@@ -38,3 +38,30 @@ def test_readme_quickstart_runs(code, binary_data, tmp_path, monkeypatch):
 
     observer = namespace["observer"]
     assert len(observer.get_logs()) > 0, "snippet ran but captured no iterations"
+
+
+def _section_snippets(heading):
+    text = README.read_text(encoding="utf-8")
+    section = text.split("## " + heading, 1)[1].split("\n## ", 1)[0]
+    return re.findall(r"```python\n(.*?)```", section, flags=re.S)
+
+
+def test_readme_reports_section_runs(binary_data, tmp_path, monkeypatch):
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    from boostwatch import watch
+
+    monkeypatch.chdir(tmp_path)
+    X, X_train, X_test, y_train, y_test = binary_data
+    observer = watch(GradientBoostingClassifier(n_estimators=5), feature_names=list(X.columns))
+    observer.fit(X_train, y_train)
+
+    snippets = _section_snippets("Reports, charts and data")
+    assert len(snippets) >= 3
+    namespace = {"X": X, "observer": observer}
+    for code in snippets:
+        exec(compile(code, str(README), "exec"), namespace)
+
+    assert (tmp_path / "report.html").stat().st_size > 0
+    assert (tmp_path / "learning_curve.png").stat().st_size > 0
+    assert (tmp_path / "tree_complexity.png").stat().st_size > 0
