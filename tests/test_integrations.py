@@ -1,0 +1,95 @@
+"""End-to-end checks: every framework x {binary, multiclass} must capture real tree data."""
+
+import pytest
+
+from boostwatch import generate_report, watch
+
+from conftest import N_ESTIMATORS
+
+
+def _train_lightgbm(kind, X_train, X_test, y_train, y_test, names):
+    lgb = pytest.importorskip("lightgbm")
+    model = lgb.LGBMClassifier(n_estimators=N_ESTIMATORS, verbose=-1)
+    obs = watch(model, feature_names=names)
+    model.fit(X_train, y_train, eval_set=[(X_test, y_test)], callbacks=obs.callbacks())
+    return obs
+
+
+def _train_xgboost(kind, X_train, X_test, y_train, y_test, names):
+    xgb = pytest.importorskip("xgboost")
+    model = xgb.XGBClassifier(n_estimators=N_ESTIMATORS)
+    obs = watch(model, feature_names=names)
+    model.set_params(callbacks=obs.callbacks())
+    model.fit(X_train, y_train, eval_set=[(X_test, y_test)], verbose=False)
+    return obs
+
+
+def _train_catboost(kind, X_train, X_test, y_train, y_test, names):
+    cb = pytest.importorskip("catboost")
+    model = cb.CatBoostClassifier(
+        iterations=N_ESTIMATORS, verbose=0, allow_writing_files=False
+    )
+    obs = watch(model, feature_names=names)
+    model.fit(X_train, y_train, eval_set=(X_test, y_test), callbacks=obs.callbacks())
+    obs.finalize(model)
+    return obs
+
+
+def _train_sklearn(kind, X_train, X_test, y_train, y_test, names):
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    model = GradientBoostingClassifier(n_estimators=N_ESTIMATORS)
+    obs = watch(model, feature_names=names)
+    obs.fit(X_train, y_train)
+    return obs
+
+
+def _train_ngboost(kind, X_train, X_test, y_train, y_test, names):
+    ngboost = pytest.importorskip("ngboost")
+    from ngboost.distns import k_categorical
+
+    n_classes = len(set(y_train))
+    model = ngboost.NGBClassifier(
+        n_estimators=N_ESTIMATORS, verbose=False, Dist=k_categorical(n_classes)
+    )
+    obs = watch(model, feature_names=names)
+    obs.fit(model, X_train, y_train)
+    return obs
+
+
+TRAINERS = {
+    "lightgbm": _train_lightgbm,
+    "xgboost": _train_xgboost,
+    "catboost": _train_catboost,
+    "sklearn": _train_sklearn,
+    "ngboost": _train_ngboost,
+}
+
+
+@pytest.mark.parametrize("framework", list(TRAINERS))
+def test_captures_tree_structure(framework, task):
+    kind, X, X_train, X_test, y_train, y_test = task
+    names = list(X.columns)
+    obs = TRAINERS[framework](kind, X_train, X_test, y_train, y_test, names)
+
+    logs = obs.get_logs()
+    assert len(logs) == N_ESTIMATORS, "one IterationLog per boosting round"
+
+    total_splits = sum(len(t.splits) for log in logs for t in log.trees)
+    assert total_splits > 0, "no splits captured"
+
+    split_names = {s.feature_name for log in logs for t in log.trees for s in t.splits}
+    assert split_names <= set(names), "split feature names must come from feature_names"
+
+    fs = obs.feature_stats()
+    assert len(fs) > 0
+    assert obs.tree_stats() is not None
+
+    obs.plot_summary()
+    html = generate_report(logs, feature_names=names)
+    assert html.lstrip().lower().startswith("<!doctype html")
+
+
+def test_watch_rejects_unknown_model():
+    with pytest.raises(ValueError, match="Unsupported model type"):
+        watch(object())
