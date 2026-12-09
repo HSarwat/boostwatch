@@ -140,19 +140,36 @@ def generate_report(
         output_path: If provided, the HTML is also written to this file path.
         include: List of section keys to render. Omit a key to hide that
             section. Valid keys:
-            ``"header"``, ``"learning_curve"``, ``"tree_complexity"``,
+            ``"learning_curve"``, ``"tree_complexity"``,
             ``"feature_stats"``, ``"feature_heatmap"``,
             ``"leaf_distribution"``, ``"split_depth"``.
-            Defaults to all sections.
+            Defaults to all sections. The header is always included.
+
+    Matplotlib's interactive mode is switched off while the charts are
+    rendered (so they don't pop up or display inline) and restored afterwards.
 
     Returns:
         The complete HTML document as a string.
     """
+    was_interactive = plt.isinteractive()
+    plt.ioff()
+    try:
+        return _render_report(logs, feature_names, title, output_path, include)
+    finally:
+        if was_interactive:
+            plt.ion()
+
+
+def _render_report(
+    logs: List[Any],
+    feature_names: Optional[List[str]] = None,
+    title: str = "Boostwatch Training Report",
+    output_path: Optional[str] = None,
+    include: Optional[List[str]] = None,
+) -> str:
     if include is None:
         include = list(_DEFAULT_INCLUDE)
     include_set = set(include)
-
-    plt.ioff()
 
     names = _resolve_feature_names(logs, feature_names)
     framework = _get_framework(logs) or "unknown"

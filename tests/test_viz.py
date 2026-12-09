@@ -78,3 +78,14 @@ def test_confidence_charts():
 )
 def test_data_export(name, observer):
     assert getattr(boostwatch, name)(observer.get_logs()) is not None
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+def test_generate_report_restores_interactive_mode(interactive, observer):
+    was = plt.isinteractive()
+    try:
+        plt.ion() if interactive else plt.ioff()
+        boostwatch.generate_report(observer.get_logs(), feature_names=observer.feature_names)
+        assert plt.isinteractive() == interactive
+    finally:
+        plt.ion() if was else plt.ioff()
