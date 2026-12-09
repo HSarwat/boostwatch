@@ -20,7 +20,8 @@ def _quickstart_snippets():
 
 
 @pytest.mark.parametrize("code", _quickstart_snippets())
-def test_readme_quickstart_runs(code, binary_data):
+def test_readme_quickstart_runs(code, binary_data, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # CatBoost writes catboost_info/ to the cwd
     for module in ("lightgbm", "xgboost", "catboost", "ngboost"):
         if "import " + module in code or "from " + module in code:
             pytest.importorskip(module)

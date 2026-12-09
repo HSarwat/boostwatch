@@ -214,3 +214,6 @@ docs/superpowers/
 
 # Developer debug / visualisation scripts (not for distribution)
 dev/
+
+# CatBoost training artifacts
+catboost_info/
