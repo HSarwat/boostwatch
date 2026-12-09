@@ -62,7 +62,15 @@ class BaseObserver(ABC):
         return list(self.logs)
 
     def _log_iteration(self, log: IterationLog) -> None:
-        """Append a new :class:`IterationLog` entry (called by subclasses)."""
+        """Append a new :class:`IterationLog` entry (called by subclasses).
+
+        An iteration number that does not advance past the last logged one
+        means a new training run has started with this observer (e.g. the
+        model was fitted again), so the previous run's logs are discarded
+        rather than mixed in.
+        """
+        if self.logs and log.iteration <= self.logs[-1].iteration:
+            self.logs = []
         self.logs.append(log)
 
     # ------------------------------------------------------------------

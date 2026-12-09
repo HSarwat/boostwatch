@@ -60,13 +60,16 @@ class SklearnGBTObserver(BaseObserver):
         n_target = self._n_estimators_target
 
         original_warm_start = model.warm_start
-        model.warm_start = True
 
         try:
+            # First tree without warm start so a refit starts from scratch
+            # instead of failing on the previously fitted estimators.
+            model.warm_start = False
             model.n_estimators = 1
             model.fit(X, y, **kwargs)
             self._capture_iteration(0)
 
+            model.warm_start = True
             for i in range(1, n_target):
                 model.n_estimators = i + 1
                 model.fit(X, y, **kwargs)

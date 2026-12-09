@@ -93,3 +93,61 @@ def test_captures_tree_structure(framework, task):
 def test_watch_rejects_unknown_model():
     with pytest.raises(ValueError, match="Unsupported model type"):
         watch(object())
+
+
+def _refit_lightgbm(X, y, names):
+    lgb = pytest.importorskip("lightgbm")
+    model = lgb.LGBMClassifier(n_estimators=N_ESTIMATORS, verbose=-1)
+    obs = watch(model, feature_names=names)
+    return obs, lambda: model.fit(X, y, callbacks=obs.callbacks())
+
+
+def _refit_xgboost(X, y, names):
+    xgb = pytest.importorskip("xgboost")
+    model = xgb.XGBClassifier(n_estimators=N_ESTIMATORS)
+    obs = watch(model, feature_names=names)
+    model.set_params(callbacks=obs.callbacks())
+    return obs, lambda: model.fit(X, y)
+
+
+def _refit_catboost(X, y, names):
+    cb = pytest.importorskip("catboost")
+    model = cb.CatBoostClassifier(iterations=N_ESTIMATORS, verbose=0, allow_writing_files=False)
+    obs = watch(model, feature_names=names)
+
+    def fit():
+        model.fit(X, y, callbacks=obs.callbacks())
+        obs.finalize(model)
+
+    return obs, fit
+
+
+def _refit_sklearn(X, y, names):
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    model = GradientBoostingClassifier(n_estimators=N_ESTIMATORS)
+    obs = watch(model, feature_names=names)
+    return obs, lambda: obs.fit(X, y)
+
+
+def _refit_ngboost(X, y, names):
+    ngboost = pytest.importorskip("ngboost")
+    model = ngboost.NGBClassifier(n_estimators=N_ESTIMATORS, verbose=False)
+    obs = watch(model, feature_names=names)
+    return obs, lambda: obs.fit(model, X, y)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [_refit_lightgbm, _refit_xgboost, _refit_catboost, _refit_sklearn, _refit_ngboost],
+    ids=list(TRAINERS),
+)
+def test_refit_replaces_logs(make, binary_data):
+    X, X_train, X_test, y_train, y_test = binary_data
+    obs, fit = make(X_train, y_train, list(X.columns))
+    fit()
+    fit()
+    logs = obs.get_logs()
+    assert len(logs) == N_ESTIMATORS, "a second fit must replace, not append to, the logs"
+    assert [log.iteration for log in logs] == sorted(log.iteration for log in logs)
+    assert all(len(t.splits) > 0 for log in logs for t in log.trees)
