@@ -303,7 +303,7 @@ def plot_feature_heatmap(
     color tells you whether those splits actually moved the loss.
     """
     import pandas as pd
-    from matplotlib import gridspec, cm, colors as mcolors
+    from matplotlib import gridspec, colors as mcolors
 
     if not logs:
         fig, ax = plt.subplots(figsize=(8, 3))
@@ -401,7 +401,7 @@ def plot_feature_heatmap(
     gain_norm = gain_share / gain_max
     count_norm = count_mat / count_max
 
-    cmap_obj = cm.get_cmap(cmap)
+    cmap_obj = plt.get_cmap(cmap)
     rgba = cmap_obj(gain_norm)
     alpha = alpha_floor + (1.0 - alpha_floor) * count_norm
     alpha[count_mat == 0] = 0.0
