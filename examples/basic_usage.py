@@ -44,7 +44,7 @@ def example_lightgbm_report():
         print("\n[skip] LightGBM not installed. Run: pip install boostwatch[lightgbm]")
         return
 
-    print("\n=== LightGBM → HTML report ===")
+    print("\n=== LightGBM -> HTML report ===")
 
     model = lgb.LGBMClassifier(n_estimators=50, learning_rate=0.1, verbose=-1)
     observer = watch(model, feature_names=feature_names)
@@ -72,7 +72,6 @@ def example_lightgbm_report():
 def example_sklearn_interactive():
     from sklearn.ensemble import GradientBoostingClassifier
 
-    from matplotlib import cm
 
     from boostwatch.viz.data_export import (
         get_tree_stats,
@@ -81,7 +80,7 @@ def example_sklearn_interactive():
     )
     from boostwatch.viz._helpers import _iter_log, _split_feature, _split_gain
 
-    print("\n=== sklearn GBT → training-internals dashboard ===")
+    print("\n=== sklearn GBT -> training-internals dashboard ===")
 
     model = GradientBoostingClassifier(n_estimators=50, learning_rate=0.1, random_state=42)
     observer = watch(model, feature_names=feature_names)
@@ -120,7 +119,7 @@ def example_sklearn_interactive():
                 count_mat[row, j] += 1
 
     # Bivariate encoding: hue = gain share, alpha = split count
-    cmap_obj = cm.get_cmap("viridis")
+    cmap_obj = plt.get_cmap("viridis")
     g_max = gain_share.max() or 1.0
     c_max = count_mat.max() or 1.0
     rgba = cmap_obj(gain_share / g_max)
@@ -163,7 +162,7 @@ def example_sklearn_interactive():
 
     fig.tight_layout(rect=(0, 0, 1, 0.96))
 
-    print("Opening dashboard window — close it to exit.")
+    print("Opening dashboard window - close it to exit.")
     plt.show()
 
 
