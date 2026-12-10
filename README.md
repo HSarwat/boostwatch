@@ -184,6 +184,22 @@ Also available: `get_tree_stats`, `get_split_depth_distribution` and
   multiclass models, and stores several values per leaf. boostwatch reports
   the mean absolute leaf value and a count of 0, and warns once per
   `finalize()` call.
+- **LightGBM `lgb.cv`:** pass the callbacks to `lgb.cv` as you would to
+  `lgb.train`, e.g. `observer = watch(lgb.LGBMClassifier())` then
+  `lgb.cv(params, lgb.Dataset(X, y), nfold=5, callbacks=observer.callbacks())`.
+  Each round's log holds every fold's trees, with the fold-averaged metrics
+  LightGBM reports. As a result, feature split counts, `tree_stats()`
+  `num_trees` / `total_splits` and the heatmaps are pooled over the folds, so
+  they are roughly `nfold` times those of one fit. Dividing by `nfold` gives
+  the per-fold average: it is exact for `num_trees`, but only approximate for
+  `total_splits` and per-feature counts. Each fold trains on a different
+  (nfold-1)/nfold subset and grows different trees, so these will not match a
+  single fit on the full data. Compare shapes and rankings, not exact counts.
+  `tree_index` runs fold by fold: fold 0's trees first (one per class for
+  multiclass), then fold 1's, and so on. With early stopping, as in a normal
+  fit, the logs also include the rounds after the best one. Only the fold
+  means are logged, not the `-stdv` values, and the metric keys keep the
+  `lgb.train` form (`valid-binary_logloss`, not `valid binary_logloss-mean`).
 - **Reusing an observer:** fitting again with the same observer replaces its
   logs, so they always describe the latest run.
 
