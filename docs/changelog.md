@@ -1,16 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- **Text summary for AI agents and terminals**: `summarize(logs)` and
-  `observer.summary()` return a compact factual report of the run as text,
-  JSON or a dict: each eval metric's best value and round, the final value's
-  distance from the best, the train/eval gap, gain share per feature, features
-  never split on, tree size ranges and leaf statistics, with the framework
-  caveats needed to read them. It reports measurements only, no advice.
-
 ## 0.2.0
 
 **Initial public release.** boostwatch captures per-iteration tree structure,
@@ -35,6 +24,12 @@ models train, in one log format shared by every supported framework.
 - **Data export**: `get_feature_stats`, `get_iteration_metrics`,
   `get_tree_stats`, `get_split_depth_distribution` and `get_leaf_distribution`
   return the numbers behind the charts as DataFrames and dicts.
+- **Text summary for AI agents and terminals**: `summarize(logs)` and
+  `observer.summary()` return a compact factual report of the run as text,
+  JSON or a dict: each eval metric's best value and round, the final value's
+  distance from the best, the train/eval gap, gain share per feature, features
+  never split on, tree size ranges and leaf statistics, with the framework
+  caveats needed to read them. It reports measurements only, no advice.
 - PyPI packaging metadata, optional extras per framework, and CI on Linux,
   Windows and macOS (including a core-only install and a build check).
 - Integration, visualisation, README and example tests.

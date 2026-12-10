@@ -44,3 +44,15 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv build
       - run: uvx twine check --strict dist/*
+      - name: Install the built wheel and import it
+        # Runs outside the checkout so the import must come from the wheel,
+        # not the source tree: catches files missing from the package.
+        run: |
+          wheel=$(ls "$GITHUB_WORKSPACE"/dist/*.whl)
+          cd "$RUNNER_TEMP"
+          uv run --isolated --no-project --python 3.12 --with "$wheel" python -c "
+          import boostwatch
+          assert 'site-packages' in boostwatch.__file__, boostwatch.__file__
+          assert boostwatch.summarize([]).startswith('# boostwatch training summary')
+          print('wheel OK:', boostwatch.__version__, boostwatch.__file__)
+          "
