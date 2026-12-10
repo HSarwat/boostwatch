@@ -95,6 +95,15 @@ def test_watch_rejects_unknown_model():
         watch(object())
 
 
+@pytest.mark.parametrize("cls", ["HistGradientBoostingClassifier", "HistGradientBoostingRegressor"])
+def test_watch_rejects_hist_gradient_boosting(cls):
+    import sklearn.ensemble
+
+    model = getattr(sklearn.ensemble, cls)()
+    with pytest.raises(ValueError, match="HistGradientBoosting models are not supported yet"):
+        watch(model)
+
+
 def _refit_lightgbm(X, y, names):
     lgb = pytest.importorskip("lightgbm")
     model = lgb.LGBMClassifier(n_estimators=N_ESTIMATORS, verbose=-1)

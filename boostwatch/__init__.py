@@ -85,10 +85,9 @@ def watch(model, feature_names: Optional[List[str]] = None) -> BaseObserver:
     Raises:
         ValueError: If `model` is not from LightGBM, XGBoost, CatBoost,
             NGBoost, or an sklearn class whose name contains
-            `"GradientBoosting"`.
-        AttributeError: If `model` is an sklearn `HistGradientBoosting*`
-            estimator. Its name matches `"GradientBoosting"` but it has no
-            `n_estimators`; it is not supported.
+            `"GradientBoosting"`, or if it is an sklearn
+            `HistGradientBoostingClassifier` / `HistGradientBoostingRegressor`,
+            which are not supported yet.
 
     Examples:
         ```python
@@ -131,14 +130,23 @@ def watch(model, feature_names: Optional[List[str]] = None) -> BaseObserver:
         from .integrations.ngboost import NGBoostObserver
         return NGBoostObserver(feature_names=feature_names)
 
+    supported = (
+        "Supported frameworks: LightGBM, XGBoost, CatBoost, NGBoost, "
+        "sklearn GradientBoostingClassifier/GradientBoostingRegressor."
+    )
+
+    if module.startswith("sklearn") and name.startswith("HistGradientBoosting"):
+        raise ValueError(
+            "Unsupported model type: {}.{}. sklearn HistGradientBoosting models "
+            "are not supported yet.\n{}".format(module, name, supported)
+        )
+
     if module.startswith("sklearn") and "GradientBoosting" in name:
         from .integrations.sklearn_gbt import SklearnGBTObserver
         return SklearnGBTObserver(model, feature_names=feature_names)
 
     raise ValueError(
-        "Unsupported model type: {}.{}.\n"
-        "Supported frameworks: LightGBM, XGBoost, CatBoost, NGBoost, "
-        "sklearn GradientBoostingClassifier/GradientBoostingRegressor.".format(module, name)
+        "Unsupported model type: {}.{}.\n{}".format(module, name, supported)
     )
 
 

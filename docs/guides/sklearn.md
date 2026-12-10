@@ -2,6 +2,8 @@
 
 Covers `sklearn.ensemble.GradientBoostingClassifier` and
 `GradientBoostingRegressor`. They need only the core install.
+`HistGradientBoostingClassifier` / `HistGradientBoostingRegressor` are not
+supported yet: `watch()` raises `ValueError` for them.
 
 ## Integration style
 

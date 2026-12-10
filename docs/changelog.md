@@ -56,6 +56,9 @@ models train, in one log format shared by every supported framework.
   plus `oob-loss` (from `oob_scores_`) when `subsample < 1` on scikit-learn
   1.3 and later, so `plot_learning_curve` and the "Eval Metrics" panel of
   `plot_summary` now show them.
+- `watch()` rejects sklearn `HistGradientBoostingClassifier` /
+  `HistGradientBoostingRegressor` with a clear `ValueError` (they are not
+  supported yet) instead of failing with an `AttributeError`.
 - `generate_report` HTML-escapes the title, the framework name and chart error
   messages instead of inserting them as raw HTML.
 - `examples/basic_usage.py` runs on current matplotlib and on Windows consoles.
