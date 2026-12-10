@@ -180,6 +180,22 @@ get_iteration_metrics(logs)                             # long DataFrame: iterat
 Also available: `get_tree_stats`, `get_split_depth_distribution` and
 `get_leaf_distribution`.
 
+### Summary for AI agents and terminals
+
+`observer.summary()` returns a short text report of facts about the run, for
+an AI agent or a terminal where charts and HTML are no use: where each eval
+metric was best and how far the final value is from it, the train/eval gap,
+how gain is spread over features, which features were never split on, and how
+large the trees grew. It gives measurements, not advice, plus the framework
+caveats needed to read them.
+
+```python
+print(observer.summary())               # Markdown-style text
+facts = observer.summary(format="dict") # same content as a dict ("json" for a JSON string)
+```
+
+The same function is available as `boostwatch.summarize(logs, feature_names)`.
+
 ### Framework notes
 
 - **CatBoost multiclass:** CatBoost can't report per-leaf sample counts for
@@ -220,6 +236,7 @@ Auto-detects the framework and returns an observer.
 | `get_logs()` | Returns list of `IterationLog` objects |
 | `feature_stats()` | Per-feature split count, total gain, average gain |
 | `tree_stats()` | Per-iteration depth, leaf count, split count |
+| `summary(format="text")` | Compact factual summary as text, JSON or dict, for AI agents and terminals |
 | `plot_summary()` | Multi-panel training summary figure |
 
 ### Visualization themes

@@ -7,11 +7,11 @@ import textwrap
 import pytest
 
 import boostwatch
-from boostwatch.analysis import feature_stats, tree_analysis
+from boostwatch.analysis import feature_stats, summary, tree_analysis
 from boostwatch.core import base, log_schema
 from boostwatch.viz import charts, data_export, report, themes
 
-MODULES = [charts, data_export, report, themes, feature_stats, tree_analysis]
+MODULES = [charts, data_export, report, themes, feature_stats, summary, tree_analysis]
 
 
 def _public_callables():

@@ -6,3 +6,5 @@ the logs from `observer.get_logs()` and return plain Python structures.
 ::: boostwatch.analysis.feature_stats
 
 ::: boostwatch.analysis.tree_analysis
+
+::: boostwatch.analysis.summary
