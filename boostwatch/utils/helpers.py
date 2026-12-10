@@ -1,4 +1,8 @@
-"""Tree traversal and parsing utilities for all supported frameworks."""
+"""Tree parsers that turn each framework's tree format into `SplitInfo` / `LeafInfo` lists.
+
+These are the lower-level building blocks the observers use. You only need
+them to parse trees yourself, e.g. from a model trained without an observer.
+"""
 
 from __future__ import annotations
 
@@ -17,19 +21,45 @@ def traverse_lgb_tree(
     leaf_counter: Optional[List[int]] = None,
     feature_names: Optional[List[str]] = None,
 ) -> Tuple[List[SplitInfo], List[LeafInfo]]:
-    """Recursively traverse a LightGBM dump_model() tree node.
+    """Parse one LightGBM tree from `Booster.dump_model()` into splits and leaves.
+
+    Walks the tree depth-first, left child before right. Used by
+    `LightGBMObserver`; call it yourself to parse a booster trained without
+    an observer.
 
     Args:
-        node: A node dict from LightGBM's dump_model()["tree_info"][i]["tree_structure"]
-        depth: Current recursion depth (used to annotate split depth)
-        leaf_counter: Mutable list with a single integer used to assign leaf indices
-        feature_names: Optional list of feature names indexed by feature column.
-            LightGBM's per-node dump does not include feature names — they live at
-            the top level of dump_model(). Pass them through to populate
-            ``SplitInfo.feature_name``.
+        node: A tree node dict; pass the root,
+            `booster.dump_model()["tree_info"][i]["tree_structure"]`. Split
+            nodes have `split_feature`, `threshold`, `split_gain`,
+            `left_child` and `right_child`; leaves have `leaf_value` and
+            usually `leaf_count`.
+        depth: Depth of `node`, written to `SplitInfo.depth`. Leave at 0 for
+            the root; the recursion increments it.
+        leaf_counter: A one-element list holding the next leaf index, shared
+            across the recursion so leaves are numbered `0, 1, 2, ...` in
+            depth-first order. `None` starts a new counter at 0. Note this
+            is not LightGBM's own `leaf_index` numbering.
+        feature_names: Feature names indexed by feature column, used for
+            `SplitInfo.feature_name` when the node has no
+            `split_feature_name` (LightGBM's dump keeps names only at the
+            top level, `dump_model()["feature_names"]`). `None` leaves names
+            as `None`.
 
     Returns:
-        Tuple of (splits, leaves) lists
+        A tuple `(splits, leaves)`: a list of `SplitInfo` in depth-first
+        pre-order (with `gain` = `split_gain`, missing fields as 0.0), and a
+        list of `LeafInfo` in depth-first order (`leaf_count` 0 when the dump
+        omits it). A root that is a leaf gives `([], [one LeafInfo])`.
+
+    Examples:
+        ```python
+        from boostwatch.utils.helpers import compute_max_depth, traverse_lgb_tree
+
+        dump = booster.dump_model()
+        root = dump["tree_info"][0]["tree_structure"]
+        splits, leaves = traverse_lgb_tree(root, feature_names=dump["feature_names"])
+        print(len(leaves), compute_max_depth(splits))
+        ```
     """
     if leaf_counter is None:
         leaf_counter = [0]
@@ -80,23 +110,44 @@ def parse_xgb_tree_json(
     node: dict,
     feature_names: Optional[List[str]] = None,
 ) -> Tuple[List[SplitInfo], List[LeafInfo]]:
-    """Parse an XGBoost tree from get_dump(dump_format='json').
+    """Parse one XGBoost tree from `Booster.get_dump(dump_format="json")` into splits and leaves.
 
-    XGBoost node fields for split nodes: nodeid, depth, split, split_condition,
-    gain, cover, children.
-    XGBoost node fields for leaf nodes: nodeid, leaf.
+    Used by `XGBoostObserver`. Dump with `with_stats=True`: without it the
+    nodes lack `gain` and `cover`, so gains and leaf counts come out as 0
+    (xgboost >= 3 omits them by default).
 
-    The ``split`` field is either ``"f<index>"`` (when trained on numpy arrays)
-    or the actual feature name string (when trained on a pandas DataFrame).
-    Passing ``feature_names`` enables correct index resolution in the latter case.
+    A split node's `split` field is `"f<index>"` when XGBoost has no feature
+    names (numpy input) or the column name (DataFrame input). Names are
+    resolved through `feature_names` first, then `"f<index>"` is parsed.
 
     Args:
-        node: Root node dict parsed from XGBoost JSON dump
-        feature_names: Optional ordered list of feature names used during
-            training.  Required to map named features to their integer index.
+        node: The tree's root node dict, i.e. `json.loads(dump[i])`. Split
+            nodes have `nodeid`, `depth`, `split`, `split_condition`,
+            `gain`, `cover` and `children`; leaves have `nodeid`, `leaf` and
+            (with stats) `cover`.
+        feature_names: Ordered feature names used in training. Needed to map
+            column-name `split` values to an index; also used to name
+            `"f<index>"` features. `None` gives `feature_name=None` for
+            `"f<index>"` features.
 
     Returns:
-        Tuple of (splits, leaves) lists
+        A tuple `(splits, leaves)`: a list of `SplitInfo` in depth-first
+        pre-order (`threshold` = `split_condition`, `gain` = `gain`,
+        `depth` = the dump's `depth`), and a list of `LeafInfo` with
+        `leaf_index` = the leaf's `nodeid`, `leaf_value` = `leaf` and
+        `leaf_count` = `cover` rounded to an int (a Hessian sum, equal to the
+        sample count only for squared-error loss). A `split` value that is
+        neither a known name nor `"f<index>"` gives `feature_index=-1` and
+        keeps the raw string as `feature_name`.
+
+    Examples:
+        ```python
+        import json
+        from boostwatch.utils.helpers import parse_xgb_tree_json
+
+        dump = booster.get_dump(dump_format="json", with_stats=True)
+        splits, leaves = parse_xgb_tree_json(json.loads(dump[0]), feature_names=booster.feature_names)
+        ```
     """
     name_to_idx: dict = (
         {name: idx for idx, name in enumerate(feature_names)}
@@ -157,14 +208,39 @@ def parse_sklearn_tree(
     tree_,
     feature_names: Optional[List[str]] = None,
 ) -> Tuple[List[SplitInfo], List[LeafInfo]]:
-    """Parse a fitted sklearn DecisionTreeRegressor.tree_ object.
+    """Parse a fitted sklearn tree (`estimator.tree_`) into splits and leaves.
+
+    Used by `SklearnGBTObserver` and `NGBoostObserver`, whose base learners
+    are `DecisionTreeRegressor`s. Walks the tree depth-first, left before
+    right.
 
     Args:
-        tree_: The .tree_ attribute of a fitted sklearn DecisionTreeRegressor
-        feature_names: Optional list of feature names (indexed by feature column)
+        tree_: The low-level `sklearn.tree._tree.Tree` of a fitted tree, i.e.
+            `DecisionTreeRegressor(...).fit(...).tree_` or
+            `gbt.estimators_[i, k].tree_`. Any object with `children_left`,
+            `children_right`, `feature`, `threshold`, `impurity`,
+            `n_node_samples` and `value` arrays works.
+        feature_names: Feature names indexed by feature column, used for
+            `SplitInfo.feature_name`. `None` leaves names as `None`.
 
     Returns:
-        Tuple of (splits, leaves) lists
+        A tuple `(splits, leaves)`: a list of `SplitInfo` in depth-first
+        pre-order, with `gain` = the weighted impurity decrease
+        `n_node * impurity(node) - n_left * impurity(left) - n_right * impurity(right)`
+        (unweighted sample counts, so it ranks features like
+        `feature_importances_` when no `sample_weight` is used), and a list
+        of `LeafInfo` numbered `0, 1, 2, ...` in depth-first order, with
+        `leaf_value` = the first output value of the node and `leaf_count` =
+        `n_node_samples`. A single-leaf tree gives `([], [one LeafInfo])`.
+
+    Examples:
+        ```python
+        from sklearn.tree import DecisionTreeRegressor
+        from boostwatch.utils.helpers import parse_sklearn_tree
+
+        tree = DecisionTreeRegressor(max_depth=3).fit(X, y)
+        splits, leaves = parse_sklearn_tree(tree.tree_, list(X.columns))
+        ```
     """
     TREE_LEAF = -1  # sklearn sentinel value for leaves
 
@@ -220,11 +296,26 @@ def parse_sklearn_tree(
 # ---------------------------------------------------------------------------
 
 def compute_max_depth(splits: List[SplitInfo]) -> int:
-    """Return the maximum tree depth (deepest leaf level) from a list of SplitInfo objects.
+    """Return a tree's depth (edges from root to deepest leaf) from its splits.
 
-    Split nodes are 0-indexed from the root, so the deepest leaf is one level
-    below the deepest split node.  Adding 1 gives the standard definition of
-    tree depth (number of edges from root to deepest leaf).
+    Split depths count from 0 at the root, so the deepest leaf is one level
+    below the deepest split: the result is `max(split.depth) + 1`. This is
+    the value observers store in `TreeLog.depth`.
+
+    Args:
+        splits: All `SplitInfo` objects of one tree, as returned by the
+            parsers in this module.
+
+    Returns:
+        The tree depth as an int; 0 for an empty list (a single-leaf tree).
+
+    Examples:
+        ```python
+        from boostwatch.core.log_schema import SplitInfo
+        from boostwatch.utils.helpers import compute_max_depth
+
+        compute_max_depth([SplitInfo(0, 0.5, 1.0, depth=0), SplitInfo(1, 0.2, 0.4, depth=1)])  # 2
+        ```
     """
     if not splits:
         return 0

@@ -1,4 +1,4 @@
-"""Feature statistics computation for gradient boosting models."""
+"""Per-feature split statistics (count, total gain, average gain) from observer logs."""
 
 from __future__ import annotations
 
@@ -9,27 +9,53 @@ def compute_feature_stats(
     observer_logs: List[Any],
     feature_names: Optional[List[str]] = None,
 ) -> Dict[int, Dict[str, Any]]:
-    """Compute per-feature split statistics from observer logs.
+    """Return split count and gain per feature, summed over all trees and iterations.
 
-    Accepts both the new :class:`~boostwatch.core.log_schema.IterationLog`
-    dataclass format and the legacy flat-dict format produced by the original
-    ``GBDTObserver`` for backward compatibility.
+    Use it to rank features by how often the model split on them and how
+    much those splits gained. `observer.feature_stats()` is the same call on
+    an observer's own logs; `boostwatch.get_feature_stats` returns the same
+    numbers as a DataFrame.
+
+    Gains are summed as each framework reports them (see `SplitInfo.gain`),
+    so compare features within one model, not across frameworks. For
+    CatBoost, `total_gain` per feature equals CatBoost's global feature
+    importance. Logs from `lgb.cv` pool all folds, so counts are roughly
+    `nfold` times those of a single fit.
 
     Args:
-        observer_logs: List of ``IterationLog`` objects or legacy dicts.
-        feature_names: Optional list of feature names indexed by feature index.
-            When ``None`` the names stored inside each split are used if
-            available.
+        observer_logs: The logs to summarise: a list of `IterationLog`
+            objects (from `observer.get_logs()`), or legacy v0.1 log dicts of
+            the form `{"iteration": int, "splits": [{"feature": int, "gain": float}, ...]}`.
+            The two forms can be mixed.
+        feature_names: Feature names indexed by feature index. When given,
+            they override names stored in the splits, and every listed
+            feature appears in the result even if never split on. `None`
+            uses the first non-empty `SplitInfo.feature_name` seen for each
+            feature (always `None` for legacy dicts).
 
     Returns:
-        Dict mapping feature index to::
+        A dict mapping feature index (`int`) to a dict with keys:
 
-            {
-                "count":       int,    # total number of splits on this feature
-                "total_gain":  float,  # cumulative split gain
-                "avg_gain":    float,  # average gain per split
-                "name":        str,    # feature name (or None)
-            }
+        - `"count"` (`int`): number of splits on the feature.
+        - `"total_gain"` (`float`): sum of the splits' gains.
+        - `"avg_gain"` (`float`): `total_gain / count`, or `0.0` when `count` is 0.
+        - `"name"` (`str` or `None`): the feature's name, if known.
+
+        Keys are in order of first appearance in the logs, followed by any
+        never-split features from `feature_names`; they are not sorted. A
+        feature index of `-1` (an unparseable split, see
+        `SplitInfo.feature_index`) appears as its own key. Empty logs give
+        `{}` without `feature_names`, or a zero entry per name with them.
+
+    Examples:
+        ```python
+        from boostwatch import compute_feature_stats
+
+        stats = compute_feature_stats(observer.get_logs(), list(X.columns))
+        ranked = sorted(stats.items(), key=lambda kv: kv[1]["total_gain"], reverse=True)
+        for idx, s in ranked[:5]:
+            print(s["name"], s["count"], round(s["avg_gain"], 3))
+        ```
     """
     stats: Dict[int, Dict[str, Any]] = {}
 

@@ -1,8 +1,8 @@
-"""NGBoost integration for boostwatch.
+"""NGBoost integration: `NGBoostObserver`.
 
-NGBoost does not have a native callback mechanism.  Instead, use
-``observer.fit(model, X, y)`` which calls ``model.fit()`` internally and
-then inspects ``model.base_models`` to build per-iteration logs.
+NGBoost does not have a native callback mechanism. Instead, use
+`observer.fit(model, X, y)`, which calls `model.fit()` and then inspects
+the fitted `model.base_models` to build per-iteration logs.
 """
 
 from __future__ import annotations
@@ -16,35 +16,88 @@ from ..utils.helpers import compute_max_depth, parse_sklearn_tree
 
 
 class NGBoostObserver(BaseObserver):
-    """Observer for NGBoost training.
+    """Record per-iteration tree structure from NGBoost training.
 
-    Because NGBoost has no native callback system, use :meth:`fit` instead of
-    passing callbacks to the model directly::
+    NGBoost has no training callbacks, so train through `fit()`, which fits
+    the model and then reads the base learners it grew. Each iteration holds
+    one tree per parameter of the predicted distribution (e.g. 2 for
+    `Normal`: loc and scale; 1 for `Bernoulli`), indexed in parameter order.
+    Requires tree base learners with a `tree_` attribute (NGBoost's default
+    `DecisionTreeRegressor`); other base learners are skipped.
 
-        observer = NGBoostObserver(feature_names=list(X.columns))
-        observer.fit(model, X, y)
-        observer.plot_summary()
+    No metrics are logged (`IterationLog.metrics` is always empty).
+    Split gains are weighted impurity decreases of trees fit to natural
+    gradients. With column subsampling (`col_sample < 1`), each iteration's
+    trees were fit on a subset of columns; their feature indices and names
+    are mapped back to the original columns.
 
-    Or use the :func:`~boostwatch.watch` factory.
+    Usually created by `boostwatch.watch(model)`. Fitting again with the same
+    observer replaces the logs.
+
+    Attributes:
+        logs: Recorded `IterationLog` objects (prefer `get_logs()`).
+        feature_names: Names used for `SplitInfo.feature_name`; with `None`
+            the names are `None` (NGBoost does not keep column names).
+
+    Examples:
+        ```python
+        from ngboost import NGBRegressor
+        from boostwatch import watch
+
+        model = NGBRegressor(n_estimators=300)
+        observer = watch(model, feature_names=list(X.columns))
+        observer.fit(model, X_train, y_train)
+        print(observer.tree_stats()["num_trees"][0])   # 2 for Normal
+        ```
     """
 
     def callbacks(self) -> list:
+        """Raise, because NGBoost has no training callbacks; use `fit()` instead.
+
+        Raises:
+            NotImplementedError: Always.
+        """
         raise NotImplementedError(
             "NGBoost does not support training callbacks. "
             "Use observer.fit(model, X, y) instead."
         )
 
     def fit(self, model: Any, X: Any, y: Any, **kwargs: Any) -> "NGBoostObserver":
-        """Train the NGBoost model and capture per-iteration tree information.
+        """Train `model` on `X`, `y`, then record its trees for every iteration.
+
+        Calls `model.fit(X, y, **kwargs)` and then builds one `IterationLog`
+        per boosting iteration from the fitted base learners
+        (`model.base_models`, or `model.learners` on older NGBoost). The
+        observer does not keep `model`; use your own reference to predict.
 
         Args:
-            model: An unfitted NGBoost model instance.
-            X: Training features.
-            y: Training targets.
-            **kwargs: Additional keyword arguments forwarded to ``model.fit()``.
+            model: An NGBoost estimator (`NGBRegressor`, `NGBClassifier`,
+                `NGBSurvival` or `NGBoost`). It is fitted in place.
+            X: Training features: anything `model.fit` accepts, e.g. a
+                pandas DataFrame or a 2-D numpy array.
+            y: Training targets, as accepted by `model.fit` (a 1-D array or
+                Series).
+            **kwargs: Forwarded to `model.fit()`, e.g. `X_val`, `Y_val`,
+                `sample_weight` or `early_stopping_rounds`.
 
         Returns:
-            self, so calls can be chained.
+            The observer itself, so calls can be chained. Its logs then hold
+            one `IterationLog` per iteration with `framework="ngboost"`,
+            zero-based `iteration`, `num_trees` equal to the number of
+            distribution parameters, and empty `metrics`.
+
+        Warns:
+            RuntimeWarning: If the fitted model has neither `base_models`
+                nor `learners`; no iterations are captured.
+
+        Examples:
+            ```python
+            from ngboost import NGBClassifier
+
+            model = NGBClassifier(n_estimators=100, verbose=False)
+            observer = watch(model).fit(model, X, y)
+            proba = model.predict_proba(X)
+            ```
         """
         model.fit(X, y, **kwargs)
         self._extract_logs(model)

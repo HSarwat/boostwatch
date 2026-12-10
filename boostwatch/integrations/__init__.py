@@ -1,7 +1,14 @@
-"""Framework-specific observer integrations for boostwatch.
+"""Framework-specific observers: one `BaseObserver` subclass per framework.
 
-Each observer is imported lazily so that the corresponding framework package
-is only required when the observer is actually used.
+`LightGBMObserver`, `XGBoostObserver` and `CatBoostObserver` hook into
+training through callbacks; `NGBoostObserver` and `SklearnGBTObserver` train
+the model themselves through their `fit()` method. `boostwatch.watch(model)`
+picks the right one, so you rarely need to import these directly.
+
+The classes are loaded lazily on attribute access (e.g.
+`from boostwatch.integrations import XGBoostObserver`). None of the modules
+imports its framework at import time; xgboost, for example, is imported only
+when `XGBoostObserver.callbacks()` is first called.
 """
 
 from __future__ import annotations

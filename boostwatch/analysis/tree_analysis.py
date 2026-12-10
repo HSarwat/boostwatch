@@ -1,4 +1,4 @@
-"""Tree-level analysis functions for gradient boosting models."""
+"""Tree-level analysis of observer logs: complexity per iteration, leaf values and split depths."""
 
 from __future__ import annotations
 
@@ -6,22 +6,41 @@ from typing import Any, Dict, List
 
 
 def compute_tree_stats(observer_logs: List[Any]) -> Dict[str, Any]:
-    """Compute per-iteration tree complexity statistics.
+    """Return tree depth, leaf count, split count and tree count for each iteration.
+
+    Use it to see how tree complexity evolves over training (e.g. trees
+    getting shallower as the model converges). `observer.tree_stats()` is the
+    same call on an observer's logs, and `boostwatch.get_tree_stats` returns
+    the same dict.
 
     Args:
-        observer_logs: List of :class:`~boostwatch.core.log_schema.IterationLog`
-            objects.
+        observer_logs: A list of `IterationLog` objects, e.g. from
+            `observer.get_logs()`. Entries without trees (CatBoost logs
+            before `finalize()`, or legacy dicts) are skipped.
 
     Returns:
-        Dict with lists keyed by::
+        A dict of equal-length lists, one entry per iteration that has trees,
+        in the order of `observer_logs`:
 
-            {
-                "iterations":    List[int],   # iteration index
-                "avg_depth":     List[float], # mean tree depth per iteration
-                "avg_leaves":    List[float], # mean leaf count per iteration
-                "total_splits":  List[int],   # total splits across all trees
-                "num_trees":     List[int],   # number of trees per iteration
-            }
+        - `"iterations"` (`List[int]`): `IterationLog.iteration`.
+        - `"avg_depth"` (`List[float]`): mean `TreeLog.depth` over the iteration's trees.
+        - `"avg_leaves"` (`List[float]`): mean `TreeLog.num_leaves` over the iteration's trees.
+        - `"total_splits"` (`List[int]`): number of `SplitInfo` entries summed over the trees.
+        - `"num_trees"` (`List[int]`): number of trees in the iteration.
+
+        For multiclass models the averages are over the per-class trees; for
+        `lgb.cv` logs they are over all folds' trees, and `total_splits` /
+        `num_trees` are pooled over folds. Empty input (or input with no
+        trees) gives the same keys with empty lists.
+
+    Examples:
+        ```python
+        from boostwatch.analysis.tree_analysis import compute_tree_stats
+
+        ts = compute_tree_stats(observer.get_logs())
+        for it, d in zip(ts["iterations"], ts["avg_depth"]):
+            print(it, d)
+        ```
     """
     result: Dict[str, List] = {
         "iterations": [],
@@ -49,19 +68,37 @@ def compute_tree_stats(observer_logs: List[Any]) -> Dict[str, Any]:
 
 
 def compute_leaf_distribution(observer_logs: List[Any]) -> Dict[str, List]:
-    """Collect leaf values and sample counts across all trees and iterations.
+    """Return every leaf's output value and sample count, over all trees and iterations.
+
+    Use it to inspect the distribution of leaf outputs (e.g. how large the
+    updates are) or how many samples leaves hold. `boostwatch.get_leaf_distribution`
+    returns the same dict.
 
     Args:
-        observer_logs: List of :class:`~boostwatch.core.log_schema.IterationLog`
-            objects.
+        observer_logs: A list of `IterationLog` objects, e.g. from
+            `observer.get_logs()`. Entries without a `trees` attribute
+            (legacy dicts) are skipped.
 
     Returns:
-        Dict with::
+        A dict with two lists of equal length, one entry per leaf, ordered by
+        iteration, then tree, then leaf:
 
-            {
-                "leaf_values":  List[float],  # all leaf output values
-                "leaf_counts":  List[int],    # samples per leaf
-            }
+        - `"leaf_values"` (`List[float]`): `LeafInfo.leaf_value` of each leaf.
+        - `"leaf_counts"` (`List[int]`): `LeafInfo.leaf_count` of each leaf.
+
+        See `LeafInfo` for what the values and counts mean per framework;
+        notably, CatBoost multiclass values are mean absolute values and its
+        counts are all 0, and XGBoost counts are rounded Hessian sums. Empty
+        input gives two empty lists.
+
+    Examples:
+        ```python
+        import numpy as np
+        from boostwatch.analysis.tree_analysis import compute_leaf_distribution
+
+        dist = compute_leaf_distribution(observer.get_logs())
+        print(np.percentile(dist["leaf_values"], [5, 50, 95]))
+        ```
     """
     leaf_values: List[float] = []
     leaf_counts: List[int] = []
@@ -78,14 +115,33 @@ def compute_leaf_distribution(observer_logs: List[Any]) -> Dict[str, List]:
 
 
 def compute_split_depth_distribution(observer_logs: List[Any]) -> Dict[int, int]:
-    """Count how many splits occur at each depth level across all trees.
+    """Return how many splits occur at each tree depth, over all trees and iterations.
+
+    Use it to see whether the model's splitting is concentrated near the root
+    or spread through deep trees. `boostwatch.get_split_depth_distribution`
+    returns the same counts as a DataFrame with columns `depth` and
+    `split_count`.
 
     Args:
-        observer_logs: List of :class:`~boostwatch.core.log_schema.IterationLog`
-            objects.
+        observer_logs: A list of `IterationLog` objects, e.g. from
+            `observer.get_logs()`. Entries without a `trees` attribute
+            (legacy dicts) are skipped.
 
     Returns:
-        Dict mapping depth level (int) to total number of splits at that depth.
+        A dict mapping depth (`int`, 0 = root, see `SplitInfo.depth`) to the
+        number of splits at that depth (`int`). Only depths with at least one
+        split appear, in order of first appearance (not necessarily sorted).
+        Empty input gives `{}`. For CatBoost each depth gets exactly one
+        split per tree, since its trees are oblivious.
+
+    Examples:
+        ```python
+        from boostwatch.analysis.tree_analysis import compute_split_depth_distribution
+
+        dist = compute_split_depth_distribution(observer.get_logs())
+        for depth in sorted(dist):
+            print(depth, dist[depth])
+        ```
     """
     distribution: Dict[int, int] = {}
 

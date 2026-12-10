@@ -1,15 +1,15 @@
-"""CatBoost integration for boostwatch.
+"""CatBoost integration: `CatBoostObserver`.
 
 CatBoost does not expose full tree structure through training callbacks, so
 boostwatch uses a two-tier approach:
 
-1. **Live metrics** — the ``_CatBoostCallback`` captures per-iteration eval
-   metrics via ``after_iteration(info)``.
-2. **Post-fit tree extraction** — call ``observer.finalize(model)`` after
-   ``model.fit()`` to back-fill tree structure into the existing logs using
-   CatBoost's internal model object (``model._object``).
+1. **Live metrics** — the callback from `callbacks()` captures per-iteration eval
+   metrics via `after_iteration(info)`.
+2. **Post-fit tree extraction** — call `observer.finalize(model)` after
+   `model.fit()` to back-fill tree structure into the existing logs using
+   CatBoost's internal model object (`model._object`).
 
-The internal ``_get_tree_splits(tree_idx, pool)`` method returns the exact
+The internal `_get_tree_splits(tree_idx, pool)` method returns the exact
 feature index and threshold for each split level in every oblivious tree,
 giving accurate per-tree feature usage without requiring file I/O or a Pool.
 """
@@ -25,46 +25,130 @@ from ..core.log_schema import IterationLog, LeafInfo, SplitInfo, TreeLog
 
 
 class CatBoostObserver(BaseObserver):
-    """Observer for CatBoost training.
+    """Record per-iteration metrics and (after `finalize`) tree structure from CatBoost.
 
-    Usage::
+    CatBoost's training callbacks expose metrics but not trees, so capture
+    takes two steps:
 
-        observer = CatBoostObserver(feature_names=list(X.columns))
-        model.fit(X, y, callbacks=observer.callbacks())
-        # Back-fill tree structure after training:
-        observer.finalize(model)
+    1. Pass `callbacks()` to `model.fit()`. Each iteration is logged with its
+       eval metrics and no trees (`num_trees=0`).
+    2. Call `finalize(model)` after `fit()` returns. It reads the fitted
+       model's trees and fills them into the existing logs.
 
-    Or use the :func:`~boostwatch.watch` factory.
+    Without step 2, tree-based stats and charts have nothing to show.
+
+    Note that CatBoost numbers iterations from **1**, and the logs keep that
+    numbering. Fitting again with the same observer replaces the logs; with
+    `init_model=` the logs cover only the new iterations, and `finalize`
+    matches them to the last trees of the model.
+
+    Usually created by `boostwatch.watch(model)`.
+
+    Attributes:
+        logs: Recorded `IterationLog` objects (prefer `get_logs()`).
+        feature_names: Names used for `SplitInfo.feature_name`; when `None`,
+            `finalize` uses the names stored in the model (`"0"`, `"1"`, ...
+            unless trained on a DataFrame).
+
+    Examples:
+        ```python
+        from catboost import CatBoostClassifier
+        from boostwatch import watch
+
+        model = CatBoostClassifier(iterations=200, verbose=0)
+        observer = watch(model, feature_names=list(X.columns))
+        model.fit(X_train, y_train, eval_set=(X_val, y_val),
+                  callbacks=observer.callbacks())
+        observer.finalize(model)   # back-fill tree structure
+        logs = observer.get_logs()
+        ```
     """
 
     def callbacks(self) -> list:
-        """Return a CatBoost-compatible callback list."""
+        """Return the callback to pass to CatBoost's `fit(callbacks=...)`.
+
+        Each call builds a new callback bound to this observer. The callback
+        never stops training.
+
+        Returns:
+            A one-element list holding an object with CatBoost's
+            `after_iteration(info)` method. Per iteration it logs one
+            `IterationLog` with `framework="catboost"`, one-based
+            `iteration`, `num_trees=0`, no trees, and metrics keyed
+            `"<dataset>-<metric>"`, e.g. `"learn-Logloss"` or
+            `"validation-Logloss"`. Call `finalize()` after training to add
+            the trees.
+
+        Examples:
+            ```python
+            model.fit(X, y, callbacks=observer.callbacks())
+            observer.finalize(model)
+            ```
+        """
         return [_CatBoostCallback(self)]
 
     def finalize(self, model: Any) -> None:
-        """Back-fill tree structure into logs after model.fit() completes.
+        """Fill the fitted model's tree structure into the logged iterations.
 
-        Uses ``model._object._get_tree_splits(tree_idx, None)`` to read the
-        exact feature index and threshold at each split level of every
-        oblivious tree, and ``model._object._get_leaf_weights()`` for actual
-        sample counts at each leaf.
+        Call once after `model.fit(..., callbacks=observer.callbacks())`
+        returns. It reads CatBoost's internal model object (`model._object`)
+        and replaces each logged `IterationLog` with one that has a single
+        `TreeLog` (`num_trees=1`), keeping its `iteration` and `metrics`.
+        Calling it again rebuilds the same trees.
 
-        Multi-dimensional models (e.g. multiclass with K classes) have K
-        values per leaf; ``LeafInfo.leaf_value`` then holds the mean absolute
-        value across the K dimensions, which is non-negative and not
-        comparable with the signed leaf values of single-output models.
-        CatBoost cannot report per-leaf sample counts for such models, so
-        ``LeafInfo.leaf_count`` is 0. If leaf values cannot be read at all,
-        ``leaf_value`` is 0.0. In these cases one ``UserWarning`` is emitted
-        per call; binary and regression models are unaffected.
+        What gets filled in:
 
-        Feature split count (across all trees) is the primary importance proxy.
-        Per-split gain is set to ``global_importance / split_count`` so that
-        ``feature_stats().avg_gain ≈ global_importance`` per feature.
+        - **Splits:** one `SplitInfo` per level of the oblivious tree, with
+          the level's feature index and border value as threshold.
+        - **Gain:** CatBoost does not expose per-split gain. Each split on a
+          feature gets `get_feature_importance()[feature] / n_splits_on_feature`.
+          So in `feature_stats()`, a feature's `total_gain` equals CatBoost's
+          global (PredictionValuesChange) importance, which sums to 100 over
+          all features, and its `avg_gain` is that importance divided by its
+          split count. Split count is the main per-feature signal. If
+          importances cannot be read, gain is 0.0.
+        - **Leaves:** values from the model, counts from CatBoost's leaf
+          weights (rounded). Models with K > 1 values per leaf (e.g.
+          **multiclass** with K classes) store the mean absolute value
+          across the K values, which is non-negative and not comparable with
+          signed single-output values, and a count of 0, because CatBoost
+          cannot report per-leaf sample counts for them.
+
+        **Alignment:** when the fit continued an existing model
+        (`init_model=`), the model holds more trees than there are logs, and
+        the logs are matched to the *last* trees. When the model holds fewer
+        trees than logs (e.g. `use_best_model=True` cut it short), the
+        later logs keep no trees.
 
         Args:
-            model: A fitted CatBoost model (CatBoostClassifier,
-                CatBoostRegressor, etc.)
+            model: The fitted CatBoost model (`CatBoostClassifier`,
+                `CatBoostRegressor`, `CatBoostRanker` or `CatBoost`) that was
+                trained with this observer's callbacks. If it has no
+                `_object` attribute, the call does nothing.
+
+        Returns:
+            None. The observer's `logs` are updated in place.
+
+        Warns:
+            UserWarning: Once per call, if leaf data is degraded: leaf values
+                are mean absolute values over several dimensions (multiclass),
+                leaf values could not be read (reported as 0.0), or per-leaf
+                counts are unavailable (reported as 0). Never emitted for
+                binary classification or regression.
+            RuntimeWarning: If the tree layout cannot be read at all (nothing
+                is filled in), or if the splits of some trees cannot be read
+                (those iterations get no splits).
+
+        Examples:
+            ```python
+            import warnings
+
+            model.fit(X, y, callbacks=observer.callbacks())
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)  # multiclass notice
+                observer.finalize(model)
+            print(observer.feature_stats())
+            ```
         """
         obj = getattr(model, "_object", None)
         if obj is None:
@@ -161,6 +245,9 @@ class CatBoostObserver(BaseObserver):
         # --- Global importance as gain proxy ---------------------------------
         # PredictionValuesChange: different from LGB/XGB gain (loss reduction
         # per split), but the best per-feature signal available without data.
+        # Each split gets importance / split_count, so per feature
+        # total_gain == importance (sums to 100) and avg_gain == importance /
+        # split_count.
         try:
             global_imp = model.get_feature_importance()
         except Exception:

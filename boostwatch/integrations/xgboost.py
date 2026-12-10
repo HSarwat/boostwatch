@@ -1,4 +1,4 @@
-"""XGBoost integration for boostwatch."""
+"""XGBoost integration: `XGBoostObserver`, driven by an XGBoost `TrainingCallback`."""
 
 from __future__ import annotations
 
@@ -11,32 +11,81 @@ from ..utils.helpers import compute_max_depth, parse_xgb_tree_json
 
 
 class XGBoostObserver(BaseObserver):
-    """Observer for XGBoost training.
+    """Record per-iteration tree structure and metrics from XGBoost training.
 
-    Pass the result of :meth:`callbacks` to XGBoost's ``callbacks``
-    parameter::
+    Works with the native API (`xgb.train`) and the sklearn API
+    (`XGBClassifier`, `XGBRegressor`, ...). After each round the callback
+    reads `get_dump(dump_format="json", with_stats=True)` and logs the trees
+    added in that round, plus the eval metrics in XGBoost's `evals_log`
+    (only datasets given via `evals=` / `eval_set=` produce metrics).
 
-        observer = XGBoostObserver(feature_names=list(X.columns))
+    **xgboost >= 2.0:** the sklearn-API `fit()` no longer accepts
+    `callbacks` (it raises `TypeError`). Set them on the estimator with
+    `model.set_params(callbacks=observer.callbacks())`, or pass
+    `callbacks=` to the constructor, before calling `fit()`.
 
-        # With xgb.train():
-        bst = xgb.train(params, dtrain, callbacks=observer.callbacks())
+    Usually created by `boostwatch.watch(model)`.
 
-        # With the sklearn API (xgboost >= 2.0 removed ``callbacks`` from
-        # ``fit()``; set it on the estimator instead):
+    **Refits and continued training:** fitting again with the same observer
+    replaces the logs. Continuing a model (`xgb_model=`) logs the booster's
+    global round number, so those rounds are appended after the existing
+    ones rather than restarting at 0.
+
+    Attributes:
+        logs: Recorded `IterationLog` objects (prefer `get_logs()`).
+        feature_names: Ordered training feature names. Needed to resolve
+            feature indices when training on a DataFrame (XGBoost's dump then
+            refers to features by column name); with numpy input and
+            `None`, `SplitInfo.feature_name` is `None`.
+
+    Examples:
+        ```python
+        import xgboost as xgb
+        from boostwatch import watch
+
+        model = xgb.XGBClassifier(n_estimators=200)
+        observer = watch(model, feature_names=list(X.columns))
         model.set_params(callbacks=observer.callbacks())
-        model.fit(X, y)
+        model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
 
-    Or use the :func:`~boostwatch.watch` factory.
+        # Native API:
+        booster = xgb.train(params, xgb.DMatrix(X, y), 200,
+                            callbacks=observer.callbacks())
+        ```
     """
 
     def __init__(self, feature_names: Optional[List[str]] = None) -> None:
+        """Create the observer; xgboost is imported only when `callbacks()` is called.
+
+        Args:
+            feature_names: Column names of the training data, in column order.
+                `None` keeps the names XGBoost stores, if any.
+        """
         super().__init__(feature_names=feature_names)
         # We lazily build the callback so that xgboost is only imported when
         # this class is actually used.
         self._callback: Optional[Any] = None
 
     def callbacks(self) -> list:
-        """Return an XGBoost-compatible callback list."""
+        """Return the callback to give XGBoost.
+
+        The callback is created on the first call and the same object is
+        returned on later calls. It subclasses
+        `xgboost.callback.TrainingCallback` and never stops training.
+
+        Returns:
+            A one-element list holding the callback. Per round it logs one
+            `IterationLog` with `framework="xgboost"`, zero-based `iteration`
+            (the booster's round number), one `TreeLog` per tree added that
+            round (one per class for multiclass), and metrics keyed
+            `"<dataset>-<metric>"`, e.g. `"validation_0-logloss"`.
+
+        Examples:
+            ```python
+            model.set_params(callbacks=observer.callbacks())  # sklearn API, xgboost >= 2.0
+            model.fit(X, y)
+            ```
+        """
         if self._callback is None:
             self._callback = _XGBoostCallback(self)
         return [self._callback]

@@ -1,4 +1,8 @@
-"""GPU utilities for gradient boosting model analysis."""
+"""GPU detection helpers.
+
+Not used by the observers; provided for scripts that want to choose a GPU
+training configuration (e.g. `device="cuda"`) when one is available.
+"""
 
 import subprocess
 import sys
@@ -6,10 +10,27 @@ from typing import Dict, Any
 
 
 def is_gpu_available() -> bool:
-    """Check if GPU is available for acceleration.
-    
+    """Return whether a CUDA GPU appears to be available.
+
+    Tries, in order, the first of these that can be imported: CuPy
+    (`cupy.cuda.is_available()`), PyTorch (`torch.cuda.is_available()`) and
+    TensorFlow (any physical `"GPU"` device). Only the first importable
+    library is asked, even if it reports no GPU. If none is installed, it
+    runs `nvidia-smi` (5 s timeout) and reports whether it exits with code 0.
+
+    This is a quick heuristic; it does not check that LightGBM, XGBoost or
+    CatBoost were built with GPU support.
+
     Returns:
-        True if GPU is available, False otherwise
+        `True` if the check finds a GPU, `False` otherwise (including when
+        `nvidia-smi` is missing or times out).
+
+    Examples:
+        ```python
+        from boostwatch.utils.gpu_utils import is_gpu_available
+
+        params = {"device": "cuda"} if is_gpu_available() else {}
+        ```
     """
     try:
         # Try to import cupy or check for CUDA
@@ -40,10 +61,30 @@ def is_gpu_available() -> bool:
 
 
 def get_gpu_info() -> Dict[str, Any]:
-    """Get information about available GPU.
-    
+    """Return basic information about the first CUDA GPU, as seen by CuPy.
+
+    Only CuPy is consulted. Without CuPy installed (or with CuPy reporting no
+    GPU) the defaults below are returned, so this can say
+    `"available": False` while `is_gpu_available()` returns `True` through
+    another library or `nvidia-smi`.
+
     Returns:
-        Dictionary with GPU information
+        A dict with keys:
+
+        - `"available"` (`bool`): `True` if CuPy reports a CUDA device.
+        - `"device_count"` (`int`): number of CUDA devices; 0 if unavailable.
+        - `"device_name"` (`str` or `None`): name of device 0, if available.
+        - `"driver_version"` (`None`): reserved; currently always `None`.
+        - `"cuda_version"` (`None`): reserved; currently always `None`.
+
+    Examples:
+        ```python
+        from boostwatch.utils.gpu_utils import get_gpu_info
+
+        info = get_gpu_info()
+        if info["available"]:
+            print(info["device_count"], info["device_name"])
+        ```
     """
     info = {
         "available": False,

@@ -1,4 +1,11 @@
-"""Boostwatch: Training-time observability for gradient boosting models."""
+"""Boostwatch: training-time observability for gradient boosting models.
+
+Call `watch(model)` to get an observer for a LightGBM, XGBoost, CatBoost,
+NGBoost or sklearn gradient boosting model. The observer records each
+boosting iteration's tree structure and eval metrics while the model trains.
+Pass `observer.get_logs()` to the analysis, chart, export and report
+functions re-exported here.
+"""
 
 from __future__ import annotations
 
@@ -36,44 +43,74 @@ __author__ = "Hussein Sarwat"
 
 
 def watch(model, feature_names: Optional[List[str]] = None) -> BaseObserver:
-    """Auto-detect the gradient boosting framework and return the correct observer.
+    """Return an observer that records training of `model`, chosen by its framework.
 
-    Supported frameworks: LightGBM, XGBoost, CatBoost, NGBoost, and sklearn
-    GradientBoostingClassifier / GradientBoostingRegressor.
+    This is the main entry point. It looks at the module of `model`'s class
+    and returns the matching observer, which then records every boosting
+    iteration's trees and eval metrics as `IterationLog` objects. Use it
+    instead of constructing an observer class yourself; the classes in
+    `boostwatch.integrations` are what it returns.
 
-    For LightGBM and CatBoost, pass the returned observer's callbacks to
-    ``model.fit()``::
+    How you train afterwards depends on the framework:
 
-        observer = watch(model, feature_names=list(X.columns))
-        model.fit(X, y, callbacks=observer.callbacks())
-        observer.plot_summary()
-
-    For the XGBoost sklearn API (xgboost >= 2.0), set the callbacks on the
-    estimator before fitting, or pass them to ``xgb.train(...)``::
-
-        observer = watch(model, feature_names=list(X.columns))
-        model.set_params(callbacks=observer.callbacks())
-        model.fit(X, y)
-
-    For sklearn GBT and NGBoost, call ``observer.fit()`` instead::
-
-        observer = watch(model, feature_names=list(X.columns))
-        observer.fit(X, y)          # sklearn GBT
-        # or
-        observer.fit(model, X, y)  # NGBoost
-        observer.plot_summary()
+    - **LightGBM** (`LGBMClassifier`, `LGBMRegressor`, ...): pass
+      `callbacks=observer.callbacks()` to `model.fit()`. The same callbacks
+      work with `lgb.train(...)` and `lgb.cv(...)`.
+    - **XGBoost** (`XGBClassifier`, `XGBRegressor`, ...): xgboost >= 2.0 no
+      longer accepts `callbacks` in the sklearn-API `fit()`, so call
+      `model.set_params(callbacks=observer.callbacks())` before
+      `model.fit(...)`, or pass them to `xgb.train(...)`.
+    - **CatBoost**: pass `callbacks=observer.callbacks()` to `model.fit()`,
+      then call `observer.finalize(model)` to fill in tree structure.
+    - **NGBoost**: call `observer.fit(model, X, y)` instead of `model.fit`.
+    - **sklearn** `GradientBoostingClassifier` / `GradientBoostingRegressor`:
+      call `observer.fit(X, y)`; the observer keeps the model and trains it.
 
     Args:
-        model: An instantiated (not yet fitted) gradient boosting model.
-        feature_names: Optional list of feature names. When provided, split
-            info will include human-readable feature names.
+        model: An instantiated gradient boosting estimator, normally not yet
+            fitted. Only its class is inspected, except for sklearn GBT, whose
+            observer stores the model (and its `n_estimators`) to train it
+            later.
+        feature_names: Column names of the training data, in column order,
+            e.g. `list(X.columns)`. They label splits (`SplitInfo.feature_name`)
+            and features in stats and charts. `None` keeps whatever names
+            the framework itself provides, which may be none.
 
     Returns:
-        A :class:`~boostwatch.core.base.BaseObserver` subclass appropriate
-        for the detected framework.
+        A new observer for the detected framework: `LightGBMObserver`,
+        `XGBoostObserver`, `CatBoostObserver`, `NGBoostObserver` or
+        `SklearnGBTObserver`, all subclasses of `BaseObserver`. Its logs are
+        empty until training runs.
 
     Raises:
-        ValueError: If the model's framework is not recognised.
+        ValueError: If `model` is not from LightGBM, XGBoost, CatBoost,
+            NGBoost, or an sklearn class whose name contains
+            `"GradientBoosting"`.
+        AttributeError: If `model` is an sklearn `HistGradientBoosting*`
+            estimator. Its name matches `"GradientBoosting"` but it has no
+            `n_estimators`; it is not supported.
+
+    Examples:
+        ```python
+        import lightgbm as lgb
+        from boostwatch import watch
+
+        model = lgb.LGBMClassifier(n_estimators=100)
+        observer = watch(model, feature_names=list(X.columns))
+        model.fit(X_train, y_train, eval_set=[(X_test, y_test)],
+                  callbacks=observer.callbacks())
+        logs = observer.get_logs()
+        ```
+
+        sklearn GBT trains through the observer:
+
+        ```python
+        from sklearn.ensemble import GradientBoostingRegressor
+
+        observer = watch(GradientBoostingRegressor(n_estimators=50))
+        observer.fit(X, y)
+        preds = observer.model.predict(X)
+        ```
     """
     module = getattr(type(model), "__module__", "") or ""
     name = type(model).__name__
