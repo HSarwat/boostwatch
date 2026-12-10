@@ -48,6 +48,8 @@ models train, in one log format shared by every supported framework.
 - The feature heatmap no longer uses `matplotlib.cm.get_cmap`, which recent
   matplotlib removed.
 - `generate_report` restores matplotlib's interactive mode after rendering.
+- `generate_report` HTML-escapes the title, the framework name and chart error
+  messages instead of inserting them as raw HTML.
 - `examples/basic_usage.py` runs on current matplotlib and on Windows consoles.
 
 ### Changed

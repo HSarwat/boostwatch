@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import html as _html
 import io
 from typing import Any, List, Optional
 
@@ -116,13 +117,16 @@ def _img_tag(b64: str) -> str:
 
 
 def _section(title: str, content: str, open: bool = False) -> str:
-    """Wrap content in a collapsible <details> block, expanded if open."""
+    """Wrap content in a collapsible <details> block, expanded if open.
+
+    title is HTML-escaped; content is inserted as-is (it is already HTML).
+    """
     open_attr = " open" if open else ""
     return (
         "\n<details{}>"
         "\n  <summary class=\"section-title\">{}</summary>"
         "\n  <div class=\"section-body\">{}</div>"
-        "\n</details>".format(open_attr, title, content)
+        "\n</details>".format(open_attr, _html.escape(title), content)
     )
 
 
@@ -132,7 +136,9 @@ def _safe_section(title: str, fn, open: bool = False) -> str:
         content = fn()
         return _section(title, content, open=open)
     except Exception as exc:
-        note = '<p class="unavailable">Not available: {}</p>'.format(exc)
+        note = '<p class="unavailable">Not available: {}</p>'.format(
+            _html.escape(str(exc))
+        )
         return _section(title, note)
 
 
@@ -154,9 +160,9 @@ def generate_report(
     `display_report` shows this report inline.
 
     A chart that fails to render does not abort the report: its section shows
-    "Not available: <error message>" instead. Charts with nothing to draw
-    (e.g. no eval metrics) show their placeholder note, as described in
-    `boostwatch.viz.charts`. Matplotlib's interactive mode is switched off
+    "Not available: <error message>" instead, with the message HTML-escaped.
+    Charts with nothing to draw (e.g. no eval metrics) show their placeholder
+    note, as described in `boostwatch.viz.charts`. Matplotlib's interactive mode is switched off
     while the charts are rendered, so they don't pop up or display inline,
     and restored afterwards; every figure is closed once embedded.
 
@@ -171,7 +177,7 @@ def generate_report(
             available either way, the header shows "?" features and the
             "Feature Importance" section is left out.
         title: Report title, shown in the header and as the browser tab title
-            (`<title>`). Inserted as-is, without HTML escaping.
+            (`<title>`). HTML-escaped, so it is shown as plain text.
         output_path: If given, the HTML is also written to this path (UTF-8,
             overwriting any existing file). The directory must exist. If
             `None`, nothing is written.
@@ -255,7 +261,13 @@ def _render_report(
         "\n    <div class=\"meta-item\"><b>Generated</b> {ts}</div>"
         "\n  </div>"
         "\n</header>"
-    ).format(title=title, fw=framework, iters=n_iters, feats=n_features, ts=timestamp)
+    ).format(
+        title=_html.escape(title),
+        fw=_html.escape(str(framework)),
+        iters=n_iters,
+        feats=n_features,
+        ts=timestamp,
+    )
 
     sections_html = ""
 
@@ -313,7 +325,9 @@ def _render_report(
         "  </div>\n"
         "</body>\n"
         "</html>"
-    ).format(title=title, css=_CSS, header=header_html, sections=sections_html)
+    ).format(
+        title=_html.escape(title), css=_CSS, header=header_html, sections=sections_html
+    )
 
     if output_path:
         with open(output_path, "w", encoding="utf-8") as f:

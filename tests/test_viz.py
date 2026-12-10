@@ -89,3 +89,22 @@ def test_generate_report_restores_interactive_mode(interactive, observer):
         assert plt.isinteractive() == interactive
     finally:
         plt.ion() if was else plt.ioff()
+
+
+def test_generate_report_escapes_user_text(observer, monkeypatch):
+    from boostwatch.core.log_schema import IterationLog
+
+    logs = [IterationLog(iteration=0, framework="<i>fw</i>", num_trees=0)]
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("<script>x</script>")
+
+    monkeypatch.setattr(charts, "plot_tree_complexity", boom)
+    html = boostwatch.generate_report(
+        logs, title="A <b>&</b> B", include=["tree_complexity"]
+    )
+    assert "<b>&</b>" not in html
+    assert html.count("A &lt;b&gt;&amp;&lt;/b&gt; B") == 2
+    assert "<i>fw</i>" not in html and "&lt;i&gt;fw&lt;/i&gt;" in html
+    assert "<script>" not in html
+    assert "Not available: &lt;script&gt;x&lt;/script&gt;" in html
