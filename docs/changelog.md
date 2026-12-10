@@ -48,6 +48,14 @@ models train, in one log format shared by every supported framework.
 - The feature heatmap no longer uses `matplotlib.cm.get_cmap`, which recent
   matplotlib removed.
 - `generate_report` restores matplotlib's interactive mode after rendering.
+- sklearn GBT: `observer.fit` calls `model.fit` once and reads the fitted
+  stages afterwards, instead of training one round at a time with
+  `warm_start`. Early stopping (`n_iter_no_change`) now works, `set_params`
+  after `watch()` is honoured.
+- sklearn GBT logs now include metrics: `train-loss` (from `train_score_`),
+  plus `oob-loss` (from `oob_scores_`) when `subsample < 1` on scikit-learn
+  1.3 and later, so `plot_learning_curve` and the "Eval Metrics" panel of
+  `plot_summary` now show them.
 - `generate_report` HTML-escapes the title, the framework name and chart error
   messages instead of inserting them as raw HTML.
 - `examples/basic_usage.py` runs on current matplotlib and on Windows consoles.

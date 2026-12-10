@@ -50,7 +50,7 @@ One boosting round.
 | `framework` | `str` | `"lightgbm"`, `"xgboost"`, `"catboost"`, `"ngboost"` or `"sklearn"`. |
 | `num_trees` | `int` | Number of trees added in this round; equal to `len(trees)`. |
 | `trees` | `list[TreeLog]` | The trees added in this round. |
-| `metrics` | `dict[str, float]` | Evaluation metrics reported by the framework for this round, keyed `"<dataset>-<metric>"`. Empty for NGBoost and sklearn, and when no eval set is given. |
+| `metrics` | `dict[str, float]` | Evaluation metrics reported by the framework for this round, keyed `"<dataset>-<metric>"`. For sklearn, the per-stage losses sklearn records: `"train-loss"`, plus `"oob-loss"` when `subsample < 1` (scikit-learn 1.3 and later). Empty for NGBoost, and for the other frameworks when no eval set is given. |
 
 `num_trees` per framework:
 

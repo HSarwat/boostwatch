@@ -108,8 +108,10 @@ def get_iteration_metrics(logs: List[Any]) -> pd.DataFrame:
     `df.pivot(index="iteration", columns="metric", values="value")` for one
     column per metric, e.g. to find the best iteration. Metrics are only
     logged when an eval set is passed to `fit()` (LightGBM, XGBoost,
-    CatBoost); sklearn GBT and NGBoost observers never log any. For `lgb.cv`
-    logs, the values are the fold means.
+    CatBoost), except for sklearn GBT, whose observer logs the per-stage
+    losses sklearn records: `"train-loss"`, plus `"oob-loss"` when
+    `subsample < 1` (scikit-learn 1.3 and later). NGBoost observers never log
+    any. For `lgb.cv` logs, the values are the fold means.
 
     Args:
         logs: The list returned by `observer.get_logs()` (`IterationLog`

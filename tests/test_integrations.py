@@ -229,3 +229,69 @@ def test_lightgbm_cv():
     assert all(log.num_trees == 3 * 3 for log in logs), "3 folds x 3 classes"
     assert all(len(t.splits) > 0 for log in logs for t in log.trees)
     assert "valid-multi_logloss" in logs[0].metrics
+
+
+def test_sklearn_matches_plain_fit(task):
+    import numpy as np
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    kind, X, X_train, X_test, y_train, y_test = task
+    params = dict(n_estimators=N_ESTIMATORS, subsample=0.8, random_state=0)
+    plain = GradientBoostingClassifier(**params).fit(X_train, y_train)
+    model = GradientBoostingClassifier(**params)
+    obs = watch(model, feature_names=list(X.columns))
+    obs.fit(X_train, y_train)
+
+    np.testing.assert_array_equal(model.predict_proba(X_test), plain.predict_proba(X_test))
+    logs = obs.get_logs()
+    assert len(logs) == model.n_estimators_
+    n_classes = len(set(y_train))
+    assert all(log.num_trees == (n_classes if n_classes > 2 else 1) for log in logs)
+    assert [log.metrics["train-loss"] for log in logs] == list(model.train_score_)
+    assert "oob-improvement" not in logs[0].metrics
+    if hasattr(model, "oob_scores_"):
+        assert [log.metrics["oob-loss"] for log in logs] == list(model.oob_scores_)
+
+
+def test_sklearn_early_stopping(binary_data):
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    X, X_train, X_test, y_train, y_test = binary_data
+    params = dict(n_estimators=300, n_iter_no_change=3, validation_fraction=0.2, random_state=0)
+    plain = GradientBoostingClassifier(**params).fit(X_train, y_train)
+    model = GradientBoostingClassifier(**params)
+    obs = watch(model)
+    obs.fit(X_train, y_train)
+    assert model.n_estimators_ == plain.n_estimators_ < 300
+    assert len(obs.get_logs()) == model.n_estimators_
+    assert set(obs.get_logs()[0].metrics) == {"train-loss"}
+
+
+def test_sklearn_honours_set_params_after_watch(binary_data):
+    from sklearn.ensemble import GradientBoostingRegressor
+
+    X, X_train, X_test, y_train, y_test = binary_data
+    model = GradientBoostingRegressor(n_estimators=5)
+    obs = watch(model)
+    model.set_params(n_estimators=8)
+    obs.fit(X_train, y_train)
+    assert model.n_estimators == 8
+    assert len(obs.get_logs()) == 8
+
+
+def test_sklearn_user_warm_start_continues_training(binary_data):
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    X, X_train, X_test, y_train, y_test = binary_data
+    model = GradientBoostingClassifier(n_estimators=5, warm_start=True, random_state=0)
+    obs = watch(model)
+    obs.fit(X_train, y_train)
+    first = obs.get_logs()
+    model.set_params(n_estimators=8)
+    obs.fit(X_train, y_train)
+    logs = obs.get_logs()
+    assert model.warm_start is True
+    assert [log.iteration for log in logs] == list(range(8)), "logs cover all stages"
+    assert [len(t.splits) for log in logs[:5] for t in log.trees] == [
+        len(t.splits) for log in first for t in log.trees
+    ]

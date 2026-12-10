@@ -69,8 +69,8 @@ def watch(model, feature_names: Optional[List[str]] = None) -> BaseObserver:
     Args:
         model: An instantiated gradient boosting estimator, normally not yet
             fitted. Only its class is inspected, except for sklearn GBT, whose
-            observer stores the model (and its `n_estimators`) to train it
-            later.
+            observer stores the model to train it later (its parameters are
+            read only then).
         feature_names: Column names of the training data, in column order,
             e.g. `list(X.columns)`. They label splits (`SplitInfo.feature_name`)
             and features in stats and charts. `None` keeps whatever names
