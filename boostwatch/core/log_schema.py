@@ -170,8 +170,10 @@ class IterationLog:
             `"training-binary_logloss"` or `"valid-auc"` (LightGBM),
             `"validation_0-logloss"` (XGBoost), `"learn-Logloss"` or
             `"validation-Logloss"` (CatBoost). Only datasets the framework
-            evaluates appear (e.g. those in `eval_set`). Always empty for
-            NGBoost and sklearn GBT. For `lgb.cv` these are the fold means.
+            evaluates appear (e.g. those in `eval_set`). sklearn GBT logs the
+            per-stage losses sklearn records: `"train-loss"`, plus
+            `"oob-loss"` when `subsample < 1` (scikit-learn 1.3 and later).
+            Always empty for NGBoost. For `lgb.cv` these are the fold means.
     """
 
     iteration: int
