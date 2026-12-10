@@ -1,4 +1,17 @@
-"""Self-contained HTML report generator for Boostwatch training runs."""
+"""Self-contained HTML reports of a training run.
+
+`generate_report` renders the main charts from `boostwatch.viz.charts` into
+one HTML file with the images embedded, so it can be emailed, attached to a
+ticket or archived without any other files. `display_report` shows the same
+report inline in a Jupyter notebook.
+
+Examples:
+    ```python
+    from boostwatch import generate_report
+
+    generate_report(observer.get_logs(), output_path="training_report.html")
+    ```
+"""
 
 from __future__ import annotations
 
@@ -88,6 +101,7 @@ img {
 
 
 def _fig_to_base64(fig: plt.Figure) -> str:
+    """Render fig as a 120 dpi PNG, close it, and return the base64 text."""
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=120, bbox_inches="tight")
     buf.seek(0)
@@ -97,10 +111,12 @@ def _fig_to_base64(fig: plt.Figure) -> str:
 
 
 def _img_tag(b64: str) -> str:
+    """Return an <img> tag that embeds a base64 PNG as a data URI."""
     return '<img src="data:image/png;base64,{}" alt="chart">'.format(b64)
 
 
 def _section(title: str, content: str, open: bool = False) -> str:
+    """Wrap content in a collapsible <details> block, expanded if open."""
     open_attr = " open" if open else ""
     return (
         "\n<details{}>"
@@ -127,29 +143,81 @@ def generate_report(
     output_path: Optional[str] = None,
     include: Optional[List[str]] = None,
 ) -> str:
-    """Generate a self-contained HTML training report.
+    """Build a single-file HTML report of a training run and return it.
 
-    Each section is a collapsible ``<details>`` block. Charts are embedded as
-    base64 PNG — no external dependencies, fully shareable as a single file.
+    The report is the easiest way to share or archive a run: a header with
+    the run's key facts, followed by one collapsible `<details>` section per
+    chart, with every chart embedded as a base64 PNG (120 dpi). The file has
+    no external dependencies (no scripts, stylesheets or image files), so it
+    opens offline in any browser. To look at a run interactively, use the
+    chart functions in `boostwatch.viz.charts`; in a notebook,
+    `display_report` shows this report inline.
+
+    A chart that fails to render does not abort the report: its section shows
+    "Not available: <error message>" instead. Charts with nothing to draw
+    (e.g. no eval metrics) show their placeholder note, as described in
+    `boostwatch.viz.charts`. Matplotlib's interactive mode is switched off
+    while the charts are rendered, so they don't pop up or display inline,
+    and restored afterwards; every figure is closed once embedded.
 
     Args:
-        logs: List of ``IterationLog`` objects from any framework observer.
-        feature_names: Optional list of feature names. Falls back to names
-            embedded in logs if available.
-        title: Report title shown in the header and browser tab.
-        output_path: If provided, the HTML is also written to this file path.
-        include: List of section keys to render. Omit a key to hide that
-            section. Valid keys:
-            ``"learning_curve"``, ``"tree_complexity"``,
-            ``"feature_stats"``, ``"feature_heatmap"``,
-            ``"leaf_distribution"``, ``"split_depth"``.
-            Defaults to all sections. The header is always included.
+        logs: The list returned by `observer.get_logs()` (`IterationLog`
+            objects) from any framework observer. Legacy dict logs are also
+            accepted; sections that need tree structure or metrics then show
+            their placeholder notes.
+        feature_names: Names indexed by feature index, used for the feature
+            count in the header and the "Feature Importance" section. If
+            `None`, names stored in the splits are used. If no names are
+            available either way, the header shows "?" features and the
+            "Feature Importance" section is left out.
+        title: Report title, shown in the header and as the browser tab title
+            (`<title>`). Inserted as-is, without HTML escaping.
+        output_path: If given, the HTML is also written to this path (UTF-8,
+            overwriting any existing file). The directory must exist. If
+            `None`, nothing is written.
+        include: Section keys to render; sections always appear in the order
+            below, whatever the order of `include`. `None` renders all of
+            them. Unknown keys are ignored. Keys and the section each adds:
 
-    Matplotlib's interactive mode is switched off while the charts are
-    rendered (so they don't pop up or display inline) and restored afterwards.
+            - `"learning_curve"`: "Learning Curve" (`plot_learning_curve`),
+              the only section expanded by default.
+            - `"tree_complexity"`: "Tree Complexity" (`plot_tree_complexity`).
+            - `"feature_stats"`: "Feature Importance" (`plot_feature_stats`),
+              only when feature names are available.
+            - `"feature_heatmap"`: "Feature Heatmap" (`plot_feature_heatmap`
+              with its defaults).
+            - `"leaf_distribution"`: "Leaf Distribution"
+              (`plot_leaf_distribution`).
+            - `"split_depth"`: "Split Depth Distribution"
+              (`plot_split_depth_dist`).
+
+            `"header"` is also accepted but has no effect: the header is
+            always rendered, even with `include=[]`.
 
     Returns:
-        The complete HTML document as a string.
+        The complete HTML document as a string, starting with
+        `<!DOCTYPE html>`. Its header shows the title, the framework
+        (`IterationLog.framework` of the first log, or "unknown" for empty or
+        legacy dict logs), the number of iterations (`len(logs)`), the number
+        of features (or "?") and the generation time (local time,
+        `YYYY-MM-DD HH:MM`).
+
+    Raises:
+        OSError: If `output_path` is given but cannot be written, e.g.
+            `FileNotFoundError` when its directory does not exist.
+
+    Examples:
+        ```python
+        from boostwatch import generate_report
+
+        html = generate_report(
+            observer.get_logs(),
+            feature_names=list(X_train.columns),
+            title="LightGBM churn model",
+            output_path="report.html",
+            include=["learning_curve", "feature_stats", "feature_heatmap"],
+        )
+        ```
     """
     was_interactive = plt.isinteractive()
     plt.ioff()
@@ -259,12 +327,34 @@ def display_report(
     feature_names: Optional[List[str]] = None,
     **kwargs,
 ) -> None:
-    """Display a self-contained HTML report inline in a Jupyter notebook.
+    """Show the HTML report of a training run inline in a Jupyter notebook.
+
+    Builds the report with `generate_report` and displays it as the cell's
+    output via `IPython.display`. Use it to browse a run without leaving the
+    notebook; pass `output_path` as well to keep a copy on disk. Outside
+    Jupyter, call `generate_report` and open the file instead.
 
     Args:
-        logs: List of ``IterationLog`` objects from any framework observer.
-        feature_names: Optional list of feature names.
-        **kwargs: Forwarded to :func:`generate_report`.
+        logs: The list returned by `observer.get_logs()` (`IterationLog`
+            objects); see `generate_report`.
+        feature_names: Names indexed by feature index; see
+            `generate_report`.
+        **kwargs: Passed on to `generate_report`: `title`, `output_path`,
+            `include`.
+
+    Returns:
+        None. The report is displayed as a side effect.
+
+    Raises:
+        ImportError: If IPython is not installed (`ModuleNotFoundError`).
+        OSError: If `output_path` is given but cannot be written.
+
+    Examples:
+        ```python
+        from boostwatch.viz.report import display_report
+
+        display_report(observer.get_logs(), include=["learning_curve"])
+        ```
     """
     from IPython.display import HTML, display
     html = generate_report(logs, feature_names=feature_names, **kwargs)

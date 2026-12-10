@@ -1,4 +1,17 @@
-"""Matplotlib theme presets for boostwatch visualizations."""
+"""Matplotlib style presets for boostwatch charts.
+
+`THEMES` maps each theme name to a dict of `matplotlib.rcParams` values
+(colours, font sizes, grid style, line width). `apply_theme` installs one of
+them globally, so it affects every chart drawn afterwards, including the ones
+`generate_report` embeds.
+
+Examples:
+    ```python
+    from boostwatch.viz.themes import apply_theme
+
+    apply_theme("dark")
+    ```
+"""
 
 from __future__ import annotations
 
@@ -56,17 +69,42 @@ THEMES = {
 
 
 def apply_theme(name: str = "default") -> None:
-    """Apply a boostwatch matplotlib theme globally.
+    """Apply one of the boostwatch matplotlib themes to all later plots.
 
-    This updates ``matplotlib.rcParams`` for all subsequent plots in the
-    current session.  Call ``matplotlib.rcdefaults()`` to reset.
+    Updates `matplotlib.rcParams` in place with the theme's settings, so
+    every Figure created afterwards in this Python session uses them,
+    whether it comes from boostwatch or not. Figures that already exist are
+    not restyled. Settings a theme does not mention keep their current value,
+    so switching from `"dark"` to `"default"` does not undo every dark
+    setting (e.g. `text.color`); call `matplotlib.rcdefaults()` first for a
+    clean reset. To style only some figures, apply the theme's dict inside
+    `matplotlib.rc_context(THEMES[name])` instead.
 
     Args:
-        name: Theme name — one of ``"default"``, ``"dark"``, or
-              ``"minimal"``.
+        name: Theme to apply:
+
+            - `"default"`: white background, light grey edges and dashed grid.
+            - `"dark"`: dark blue-grey background with light text.
+            - `"minimal"`: off-white axes, no top or right spines, solid
+              faint grid.
+
+    Returns:
+        None. The change is made to the global `matplotlib.rcParams`.
 
     Raises:
-        ValueError: If the requested theme name is not recognised.
+        ValueError: If `name` is not one of the themes above. The message
+            lists the available names.
+
+    Examples:
+        ```python
+        import matplotlib
+        from boostwatch.viz.charts import plot_summary
+        from boostwatch.viz.themes import apply_theme
+
+        apply_theme("minimal")
+        fig = plot_summary(observer.get_logs())
+        matplotlib.rcdefaults()  # back to matplotlib's defaults
+        ```
     """
     if name not in THEMES:
         raise ValueError(
