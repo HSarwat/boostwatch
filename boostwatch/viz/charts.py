@@ -65,7 +65,6 @@ from ._helpers import (
     _constant_note,
     _resolve_feature_names,
     _feature_label,
-    _UNKNOWN_FEATURE_LABEL,
 )
 
 
@@ -97,7 +96,8 @@ def plot_splits_per_iteration(logs: List[Any]) -> plt.Figure:
         that count is 0 (e.g. CatBoost logs before `observer.finalize(model)`),
         the note says no split data was found.
 
-        Empty `logs` give the line-plot Figure with no data, not a placeholder.
+        Empty `logs` give an 8 x 3 inch placeholder Figure titled "Splits
+        per Iteration" with the note "No logs to plot."
 
     Examples:
         ```python
@@ -107,6 +107,12 @@ def plot_splits_per_iteration(logs: List[Any]) -> plt.Figure:
         fig.savefig("splits.png")
         ```
     """
+    if not logs:
+        fig, ax = plt.subplots(figsize=(8, 3))
+        _note_axis(ax, "Splits per Iteration", "No logs to plot.")
+        fig.tight_layout()
+        return fig
+
     iterations = []
     split_counts = []
     for log in logs:
@@ -255,8 +261,9 @@ def plot_feature_stats(
         3. "Average Gain per Split": x = total gain / split count (0 for
             features never split on).
 
-        With empty logs or an empty stats dict, the three axes are drawn with
-        no bars; there is no placeholder note.
+        With empty logs or an empty stats dict (e.g. no splits and no
+        `feature_names`), an 8 x 3 inch placeholder Figure titled "Feature
+        Statistics" with the note "No logs to plot." is returned instead.
 
     Examples:
         ```python
@@ -270,6 +277,12 @@ def plot_feature_stats(
         from ..analysis.feature_stats import compute_feature_stats
 
         stats = compute_feature_stats(stats, feature_names)
+
+    if not stats:
+        fig, ax = plt.subplots(figsize=(8, 3))
+        _note_axis(ax, "Feature Statistics", "No logs to plot.")
+        fig.tight_layout()
+        return fig
 
     sorted_keys = sorted(stats.keys())
     names_list = []
@@ -504,12 +517,11 @@ def plot_summary(logs: List[Any], feature_names: Optional[List[str]] = None) -> 
             no split was logged, the bars are all zero.
         4. "Eval Metrics": one line per metric found in the first log's
             `metrics` (x = iteration, y = metric value). Only present when the
-            first log has metrics, so never for sklearn GBT, NGBoost or legacy
-            dict logs.
+            first log has metrics, so never for NGBoost or legacy dict logs.
 
-        Empty `logs` give panels 1 and 2 only (an empty line plot and the
-        "N/A" panel), plus the feature panel (all bars zero) if
-        `feature_names` is given.
+        Empty `logs` give an 8 x 3 inch placeholder Figure titled "Boostwatch
+        Training Summary" with the note "No logs to plot." instead, whether
+        or not `feature_names` is given.
 
     Examples:
         ```python
@@ -521,6 +533,12 @@ def plot_summary(logs: List[Any], feature_names: Optional[List[str]] = None) -> 
     """
     from ..analysis.feature_stats import compute_feature_stats
     from ..analysis.tree_analysis import compute_tree_stats
+
+    if not logs:
+        fig, ax = plt.subplots(figsize=(8, 3))
+        _note_axis(ax, "Boostwatch Training Summary", "No logs to plot.")
+        fig.tight_layout()
+        return fig
 
     names = _resolve_feature_names(logs, feature_names)
     stats = compute_feature_stats(logs, names or None)
@@ -643,7 +661,7 @@ def plot_feature_heatmap(
     Args:
         logs: The list returned by `observer.get_logs()` (`IterationLog`
             objects). Legacy dict logs are also accepted; their rows are
-            labelled `feat_<index>` because they carry no names.
+            labelled `f<index>` because they carry no names.
         top_k: When `features` is `None`, show the `top_k` features with the
             highest total gain over the whole run.
         features: Features to show, in this order (top to bottom), instead of
@@ -673,7 +691,7 @@ def plot_feature_heatmap(
             y label "Total Gain"), aligned with the heatmap's columns.
         - Bottom left: the heatmap. Rows are the selected features (by
             default in descending total gain), labelled with their stored name
-            or `feat_<index>` (`(unknown)` for index `-1`); columns are
+            or `f<index>` (`(unknown)` for index `-1`); columns are
             iterations, with about ten x tick
             labels showing `IterationLog.iteration`.
         - Right: a square 2-D legend (x = gain share from 0 to the chart's
@@ -809,10 +827,7 @@ def plot_feature_heatmap(
     alpha[count_mat == 0] = 0.0
     rgba[..., 3] = alpha
 
-    feat_labels = [
-        _UNKNOWN_FEATURE_LABEL if f < 0 else names_map.get(f, "feat_{}".format(f))
-        for f in selected
-    ]
+    feat_labels = [_feature_label(f, stored_name=names_map.get(f)) for f in selected]
     tick_step = max(1, n_iters // 10)
     tick_positions = list(range(0, n_iters, tick_step))
     tick_labels = [str(iter_numbers[i]) for i in tick_positions]
@@ -879,8 +894,10 @@ def plot_learning_curve(logs: List[Any]) -> plt.Figure:
     Answers "is the model still improving, and is it overfitting?". A
     validation curve that flattens or turns up while the training curve keeps
     falling is the usual sign to stop earlier. Metrics are only logged when
-    you pass an eval set to `fit()` (LightGBM, XGBoost, CatBoost); sklearn GBT
-    and NGBoost observers never log metrics.
+    you pass an eval set to `fit()` (LightGBM, XGBoost, CatBoost), except for
+    sklearn GBT, whose observer logs the per-stage losses sklearn records
+    (`"train-loss"`, plus `"oob-loss"` with `subsample < 1` on scikit-learn
+    1.3 and later). NGBoost observers never log metrics.
 
     Metric names follow `"<dataset>-<metric>"`, e.g.
     `"valid_0-multi_logloss"` (LightGBM), `"validation_0-logloss"`

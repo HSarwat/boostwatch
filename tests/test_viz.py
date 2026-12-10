@@ -140,3 +140,33 @@ def test_unknown_feature_index_never_gets_a_real_name():
 
     df = boostwatch.get_feature_stats(logs, names)
     assert df.loc[df["feature_index"] == -1, "name"].tolist() == ["(unknown)"]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: charts.plot_splits_per_iteration([]),
+        lambda: charts.plot_summary([]),
+        lambda: charts.plot_summary([], ["a", "b"]),
+        lambda: charts.plot_feature_stats([]),
+        lambda: charts.plot_feature_stats({}),
+    ],
+    ids=["splits", "summary", "summary-names", "feature_stats-logs", "feature_stats-dict"],
+)
+def test_empty_input_gives_no_logs_placeholder(call):
+    fig = call()
+    assert len(fig.axes) == 1
+    assert any("No logs to plot." in t.get_text() for t in fig.axes[0].texts)
+
+
+def test_unnamed_features_labelled_f_index():
+    from boostwatch.core.log_schema import IterationLog, SplitInfo, TreeLog
+
+    split = SplitInfo(feature_index=3, feature_name=None, threshold=0.0, gain=1.0, depth=0)
+    tree = TreeLog(tree_index=0, num_leaves=2, depth=1, splits=[split], leaves=[])
+    logs = [IterationLog(iteration=0, framework="x", num_trees=1, trees=[tree])]
+    heat = charts.plot_feature_heatmap(logs)
+    heat_labels = [t.get_text() for ax in heat.axes for t in ax.get_yticklabels()]
+    assert "f3" in heat_labels and not any(l.startswith("feat_") for l in heat_labels)
+    fs = charts.plot_feature_stats(logs)
+    assert [t.get_text() for t in fs.axes[0].get_yticklabels()] == ["f3"]

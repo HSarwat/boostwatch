@@ -62,6 +62,10 @@ models train, in one log format shared by every supported framework.
 - Feature index `-1` (an unparseable split) is no longer labelled with the
   last feature's name; `compute_feature_stats` gives it `name=None`, and
   charts and exports show it as `(unknown)`.
+- The feature heatmap labels unnamed features `f<index>`, like the other
+  charts, instead of `feat_<index>`; `plot_splits_per_iteration`,
+  `plot_summary` and `plot_feature_stats` return the "No logs to plot."
+  placeholder for empty input instead of empty axes.
 - `generate_report` HTML-escapes the title, the framework name and chart error
   messages instead of inserting them as raw HTML.
 - `examples/basic_usage.py` runs on current matplotlib and on Windows consoles.
