@@ -1,0 +1,122 @@
+site_name: boostwatch
+site_description: Training-time observability for gradient boosting models
+site_author: Hussein Sarwat
+site_url: https://hsarwat.github.io/boostwatch/
+repo_url: https://github.com/HSarwat/boostwatch
+repo_name: HSarwat/boostwatch
+edit_uri: edit/main/docs/
+copyright: Copyright &copy; Hussein Sarwat. Licensed under Apache-2.0.
+
+# docs/superpowers/ holds private, gitignored planning notes that exist in
+# local checkouts. They must never be built into the published site.
+exclude_docs: |
+  superpowers/
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  icon:
+    repo: fontawesome/brands/github
+
+plugins:
+  - search
+  # The log schema dataclasses are rendered on both the Log format page and
+  # the API reference; link each cross-reference to the closest rendering.
+  - autorefs:
+      resolve_closest: true
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [.]
+          options:
+            docstring_style: google
+            docstring_options:
+              # Types come from the signature annotations; don't require
+              # docstrings to repeat them.
+              warn_missing_types: false
+              # Returns sections are one item whose description may wrap
+              # onto unindented continuation lines.
+              returns_multiple_items: false
+            docstring_section_style: table
+            show_signature_annotations: true
+            separate_signature: true
+            signature_crossrefs: true
+            members_order: source
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            show_if_no_docstring: false
+            filters: ["!^_"]
+            merge_init_into_class: true
+            heading_level: 2
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Installation: installation.md
+  - Guides:
+      - LightGBM: guides/lightgbm.md
+      - XGBoost: guides/xgboost.md
+      - CatBoost: guides/catboost.md
+      - NGBoost: guides/ngboost.md
+      - sklearn GradientBoosting: guides/sklearn.md
+      - Reports and charts: guides/reports-and-charts.md
+  - Concepts:
+      - Log format: concepts/log-format.md
+  - API reference:
+      - api/index.md
+      - watch: api/watch.md
+      - BaseObserver: api/base-observer.md
+      - Observers: api/integrations.md
+      - Log schema: api/log-schema.md
+      - Analysis: api/analysis.md
+      - Charts: api/charts.md
+      - Data export: api/data-export.md
+      - Report: api/report.md
+      - Themes: api/themes.md
+  - Changelog: changelog.md

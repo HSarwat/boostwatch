@@ -39,11 +39,13 @@ ngboost  = ["ngboost>=0.3.0"]
 all      = ["lightgbm>=3.0.0", "xgboost>=1.5.0", "catboost>=1.0.0", "ngboost>=0.3.0"]
 test     = ["pytest>=7.0"]
 dev      = ["pytest>=7.0", "jupyter>=1.0", "ipykernel>=6.0"]
+docs     = ["mkdocs-material>=9.5", "mkdocstrings[python]>=0.26"]
 
 [project.urls]
 Homepage = "https://github.com/HSarwat/boostwatch"
 Repository = "https://github.com/HSarwat/boostwatch"
 Issues = "https://github.com/HSarwat/boostwatch/issues"
+Documentation = "https://hsarwat.github.io/boostwatch/"
 
 [build-system]
 requires = ["hatchling>=1.27"]

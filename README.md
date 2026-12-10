@@ -4,6 +4,8 @@ Training-time observability for gradient boosting models.
 
 `boostwatch` captures per-iteration tree structure, split gains, and feature usage during model training — with a single line of code added to your existing workflow.
 
+**Documentation:** <https://hsarwat.github.io/boostwatch/>
+
 ## Supported frameworks
 
 | Framework | Integration style |
