@@ -14,6 +14,7 @@ from typing import List, Optional
 from .core.observer import GBDTObserver
 from .core.base import BaseObserver
 from .analysis.feature_stats import compute_feature_stats
+from .analysis.summary import summarize
 from .viz.plotting import (
     plot_splits_per_iteration,
     plot_feature_usage_over_time,
@@ -158,6 +159,7 @@ __all__ = [
     "GBDTObserver",
     # Analysis
     "compute_feature_stats",
+    "summarize",
     # Visualizations
     "plot_splits_per_iteration",
     "plot_feature_usage_over_time",

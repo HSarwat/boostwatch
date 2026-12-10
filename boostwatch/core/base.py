@@ -181,6 +181,31 @@ class BaseObserver(ABC):
         from ..analysis.tree_analysis import compute_tree_stats
         return compute_tree_stats(self.logs)
 
+    def summary(self, format: str = "text", top_n: int = 10) -> Any:
+        """Return a compact factual summary of the latest run, for AI agents and terminals.
+
+        Shortcut for `summarize(observer.logs, observer.feature_names, format, top_n)`.
+        See `boostwatch.summarize` for what it contains.
+
+        Args:
+            format: `"text"` (Markdown-style `str`), `"json"` (JSON `str`) or
+                `"dict"`.
+            top_n: How many features to list by gain share.
+
+        Returns:
+            The summary as a `str` (`"text"`, `"json"`) or a `dict` (`"dict"`).
+
+        Raises:
+            ValueError: If `format` is not `"text"`, `"json"` or `"dict"`.
+
+        Examples:
+            ```python
+            print(observer.summary())
+            ```
+        """
+        from ..analysis.summary import summarize
+        return summarize(self.logs, self.feature_names, format=format, top_n=top_n)
+
     def plot_summary(self) -> None:
         """Draw a multi-panel summary figure of the training run.
 
