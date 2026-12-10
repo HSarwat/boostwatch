@@ -44,7 +44,8 @@ def compute_feature_stats(
         Keys are in order of first appearance in the logs, followed by any
         never-split features from `feature_names`; they are not sorted. A
         feature index of `-1` (an unparseable split, see
-        `SplitInfo.feature_index`) appears as its own key. Empty logs give
+        `SplitInfo.feature_index`) appears as its own key, always with
+        `"name": None`, since it may group several features. Empty logs give
         `{}` without `feature_names`, or a zero entry per name with them.
 
     Examples:
@@ -70,7 +71,10 @@ def compute_feature_stats(
             stats[feat_idx]["count"] += 1
             stats[feat_idx]["total_gain"] += gain
 
-            # Prefer feature_names argument; fall back to name embedded in split
+            # Prefer feature_names argument; fall back to name embedded in split.
+            # Index -1 (unparseable split) may group several features: no name.
+            if feat_idx < 0:
+                continue
             if feature_names and feat_idx < len(feature_names):
                 stats[feat_idx]["name"] = feature_names[feat_idx]
             elif feat_name and stats[feat_idx]["name"] is None:

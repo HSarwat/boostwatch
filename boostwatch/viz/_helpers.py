@@ -31,6 +31,29 @@ def _split_gain(split: Any) -> float:
     return float(split.get("gain", 0.0))
 
 
+# Label for feature index -1 (a split whose feature could not be parsed; see
+# SplitInfo.feature_index). It may group several features, so it never gets
+# a real feature's name.
+_UNKNOWN_FEATURE_LABEL = "(unknown)"
+
+
+def _feature_label(
+    index: int,
+    feature_names: Optional[List[str]] = None,
+    stored_name: Optional[str] = None,
+) -> str:
+    """Return the display label for a feature index.
+
+    feature_names[index] if in range, else stored_name, else "f<index>";
+    negative indices always get _UNKNOWN_FEATURE_LABEL.
+    """
+    if index < 0:
+        return _UNKNOWN_FEATURE_LABEL
+    if feature_names and index < len(feature_names):
+        return feature_names[index]
+    return stored_name or "f{}".format(index)
+
+
 def _get_framework(logs: List[Any]) -> Optional[str]:
     """Return the framework name from the first log entry, or None."""
     if logs and hasattr(logs[0], "framework"):
@@ -120,7 +143,7 @@ def _resolve_feature_names(logs: List[Any], feature_names: Optional[List[str]]) 
         if hasattr(log, "trees"):
             for tree in log.trees:
                 for split in tree.splits:
-                    if getattr(split, "feature_name", None):
+                    if getattr(split, "feature_name", None) and split.feature_index >= 0:
                         names[split.feature_index] = split.feature_name
     if names:
         max_idx = max(names.keys())

@@ -64,6 +64,8 @@ from ._helpers import (
     _note_axis,
     _constant_note,
     _resolve_feature_names,
+    _feature_label,
+    _UNKNOWN_FEATURE_LABEL,
 )
 
 
@@ -240,7 +242,8 @@ def plot_feature_stats(
             `compute_feature_stats`, which then adds a zero bar for every named
             feature that was never split on. If `None`, labels come from the
             names stored in the stats or splits, falling back to `f<index>`,
-            and only features that were split on are shown.
+            and only features that were split on are shown. Feature index
+            `-1` (unparseable splits) is labelled `(unknown)`.
 
     Returns:
         An 18 x 5 inch Figure with three horizontal bar charts in one row,
@@ -276,8 +279,7 @@ def plot_feature_stats(
 
     for i in sorted_keys:
         s = stats[i]
-        label = (feature_names[i] if feature_names and i < len(feature_names)
-                 else s.get("name") or "f{}".format(i))
+        label = _feature_label(i, feature_names, s.get("name"))
         names_list.append(label)
         counts.append(s["count"])
         gains.append(s["total_gain"])
@@ -577,7 +579,7 @@ def plot_summary(logs: List[Any], feature_names: Optional[List[str]] = None) -> 
     if names and stats:
         sorted_feats = sorted(stats.items(), key=lambda x: x[1]["count"], reverse=True)[:15]
         feat_labels = [
-            stats[i].get("name") or (names[i] if i < len(names) else "f{}".format(i))
+            _feature_label(i, names, stats[i].get("name"))
             for i, _ in sorted_feats
         ]
         feat_counts = [s["count"] for _, s in sorted_feats]
@@ -671,7 +673,8 @@ def plot_feature_heatmap(
             y label "Total Gain"), aligned with the heatmap's columns.
         - Bottom left: the heatmap. Rows are the selected features (by
             default in descending total gain), labelled with their stored name
-            or `feat_<index>`; columns are iterations, with about ten x tick
+            or `feat_<index>` (`(unknown)` for index `-1`); columns are
+            iterations, with about ten x tick
             labels showing `IterationLog.iteration`.
         - Right: a square 2-D legend (x = gain share from 0 to the chart's
             maximum, y = splits per iteration from 0 to the maximum, after
@@ -717,7 +720,7 @@ def plot_feature_heatmap(
         if hasattr(log, "trees"):
             for tree in log.trees:
                 for split in tree.splits:
-                    if getattr(split, "feature_name", None):
+                    if getattr(split, "feature_name", None) and split.feature_index >= 0:
                         names_map[split.feature_index] = split.feature_name
 
     total_feat_gain: Dict[int, float] = {}
@@ -806,7 +809,10 @@ def plot_feature_heatmap(
     alpha[count_mat == 0] = 0.0
     rgba[..., 3] = alpha
 
-    feat_labels = [names_map.get(f, "feat_{}".format(f)) for f in selected]
+    feat_labels = [
+        _UNKNOWN_FEATURE_LABEL if f < 0 else names_map.get(f, "feat_{}".format(f))
+        for f in selected
+    ]
     tick_step = max(1, n_iters // 10)
     tick_positions = list(range(0, n_iters, tick_step))
     tick_labels = [str(iter_numbers[i]) for i in tick_positions]

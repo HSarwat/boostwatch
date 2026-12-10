@@ -80,7 +80,7 @@ One split (internal node).
 
 | Field | Type | Meaning |
 |---|---|---|
-| `feature_index` | `int` | Column index of the split feature in the training data. |
+| `feature_index` | `int` | Column index of the split feature in the training data. `-1` if the framework's feature reference could not be parsed; stats, charts and exports label it `(unknown)`, never with a real feature's name. |
 | `threshold` | `float` | Split threshold. For CatBoost, the border value of the feature quantization. |
 | `gain` | `float` | Split importance; framework-specific, see [below](#what-gain-means). |
 | `depth` | `int` | Depth of the node, with the root at 0. |

@@ -140,4 +140,5 @@ If you train on a DataFrame, XGBoost names splits by column name and
 boostwatch maps them back to indices with `feature_names`. If you train on a
 NumPy array, XGBoost uses `f0`, `f1`, ... and boostwatch parses the index from
 that. Pass `feature_names` to `watch()` when training on a DataFrame; without
-them every split has `feature_index=-1`.
+them every split has `feature_index=-1`, which stats, charts and exports
+show as a single `(unknown)` feature.

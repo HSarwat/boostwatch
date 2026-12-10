@@ -35,7 +35,7 @@ from ..analysis.tree_analysis import (
     compute_leaf_distribution,
     compute_split_depth_distribution,
 )
-from ._helpers import _resolve_feature_names
+from ._helpers import _feature_label, _resolve_feature_names
 
 
 def get_feature_stats(
@@ -67,7 +67,8 @@ def get_feature_stats(
 
         - `feature_index` (int): the feature's column index in the training
             data.
-        - `name` (str): the feature name, or `f<index>` if unknown.
+        - `name` (str): the feature name, or `f<index>` if unknown;
+            `(unknown)` for feature index `-1` (unparseable splits).
         - `count` (int): number of splits on the feature, over all trees of
             all iterations.
         - `total_gain` (float): sum of the gain of those splits.
@@ -91,7 +92,7 @@ def get_feature_stats(
     for feat_idx, s in stats.items():
         rows.append({
             "feature_index": feat_idx,
-            "name": s["name"] or "f{}".format(feat_idx),
+            "name": _feature_label(feat_idx, stored_name=s["name"]),
             "count": s["count"],
             "total_gain": s["total_gain"],
             "avg_gain": s["avg_gain"],

@@ -141,7 +141,7 @@ class NGBoostObserver(BaseObserver):
             )
             if col_idx is not None and feature_names:
                 tree_feature_names = [
-                    feature_names[c] if c < len(feature_names) else None
+                    feature_names[c] if 0 <= c < len(feature_names) else None
                     for c in col_idx
                 ]
             else:

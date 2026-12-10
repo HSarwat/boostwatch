@@ -59,6 +59,9 @@ models train, in one log format shared by every supported framework.
 - `watch()` rejects sklearn `HistGradientBoostingClassifier` /
   `HistGradientBoostingRegressor` with a clear `ValueError` (they are not
   supported yet) instead of failing with an `AttributeError`.
+- Feature index `-1` (an unparseable split) is no longer labelled with the
+  last feature's name; `compute_feature_stats` gives it `name=None`, and
+  charts and exports show it as `(unknown)`.
 - `generate_report` HTML-escapes the title, the framework name and chart error
   messages instead of inserting them as raw HTML.
 - `examples/basic_usage.py` runs on current matplotlib and on Windows consoles.

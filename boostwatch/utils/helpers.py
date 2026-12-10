@@ -170,7 +170,7 @@ def parse_xgb_tree_json(
                     feature_index = int(feature_str.lstrip("f"))
                     feature_name = (
                         feature_names[feature_index]
-                        if feature_names and feature_index < len(feature_names)
+                        if feature_names and 0 <= feature_index < len(feature_names)
                         else None
                     )
                 except (ValueError, AttributeError):
@@ -263,7 +263,7 @@ def parse_sklearn_tree(
             feat_idx = int(tree_.feature[node_id])
             feat_name = (
                 feature_names[feat_idx]
-                if feature_names and feat_idx < len(feature_names)
+                if feature_names and 0 <= feat_idx < len(feature_names)
                 else None
             )
             # Weighted impurity reduction: the actual gain from this split.

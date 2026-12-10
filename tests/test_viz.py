@@ -108,3 +108,35 @@ def test_generate_report_escapes_user_text(observer, monkeypatch):
     assert "<i>fw</i>" not in html and "&lt;i&gt;fw&lt;/i&gt;" in html
     assert "<script>" not in html
     assert "Not available: &lt;script&gt;x&lt;/script&gt;" in html
+
+
+def _logs_with_unknown_feature():
+    from boostwatch.core.log_schema import IterationLog, SplitInfo, TreeLog
+
+    splits = [
+        SplitInfo(feature_index=-1, feature_name="raw", threshold=0.0, gain=2.0, depth=0),
+        SplitInfo(feature_index=1, feature_name="b", threshold=0.0, gain=1.0, depth=1),
+    ]
+    tree = TreeLog(tree_index=0, num_leaves=3, depth=2, splits=splits, leaves=[])
+    return [IterationLog(iteration=0, framework="x", num_trees=1, trees=[tree])]
+
+
+def test_unknown_feature_index_never_gets_a_real_name():
+    logs = _logs_with_unknown_feature()
+    names = ["a", "b", "c"]
+    stats = boostwatch.compute_feature_stats(logs, names)
+    assert stats[-1]["name"] is None
+    assert stats[1]["name"] == "b"
+
+    labels = lambda ax: [t.get_text() for t in ax.get_yticklabels()]
+    fs = charts.plot_feature_stats(stats, names)
+    assert "(unknown)" in labels(fs.axes[0]) and labels(fs.axes[0]).count("c") == 1
+    summary = charts.plot_summary(logs, names)
+    feat_ax = next(ax for ax in summary.axes if "Feature" in ax.get_title())
+    assert "(unknown)" in labels(feat_ax) and labels(feat_ax).count("c") == 1
+    heat = charts.plot_feature_heatmap(logs)
+    heat_labels = [t.get_text() for ax in heat.axes for t in ax.get_yticklabels()]
+    assert "(unknown)" in heat_labels and "raw" not in heat_labels
+
+    df = boostwatch.get_feature_stats(logs, names)
+    assert df.loc[df["feature_index"] == -1, "name"].tolist() == ["(unknown)"]
