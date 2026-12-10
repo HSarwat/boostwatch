@@ -26,6 +26,10 @@ pip install "boostwatch[all]"       # all four frameworks
 
 The quotes stop shells such as zsh from expanding the square brackets.
 
+On macOS, LightGBM and XGBoost need the OpenMP runtime. If importing either
+fails with `Library not loaded: @rpath/libomp.dylib`, install it with
+[Homebrew](https://brew.sh): `brew install libomp`.
+
 Framework packages are imported lazily: `import boostwatch` works without any
 of them, and a framework is only imported when you create an observer for it.
 

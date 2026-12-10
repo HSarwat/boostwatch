@@ -21,6 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      # LightGBM and XGBoost wheels for macOS need the OpenMP runtime.
+      - name: Install libomp (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libomp
       - name: Run tests
         run: uv run --isolated --python ${{ matrix.python }} --extra all --extra test pytest -q
 
