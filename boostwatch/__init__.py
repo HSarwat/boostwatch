@@ -32,7 +32,7 @@ from .viz.data_export import (
 from .viz.report import generate_report
 
 __version__ = "0.2.0"
-__author__ = "Boostwatch Contributors"
+__author__ = "Hussein Sarwat"
 
 
 def watch(model, feature_names: Optional[List[str]] = None) -> BaseObserver:
